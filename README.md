@@ -81,3 +81,6 @@ loading of the integration assemblies from file and from bytes, per-method IL du
 property test of the box selection (random shapes), full shape pipeline test (boxes never outside the solid),
 coverage comparison of box criteria, shape cache compaction test, rasterizer edge test, unused-method finder.
 They reference build-machine paths; adapt before use.
+
+## License
+MIT, see `LICENSE.txt`. Copyright (c) 2026 Andrea Ghirardi.
