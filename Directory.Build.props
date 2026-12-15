@@ -1,0 +1,69 @@
+<Project>
+  <!--
+    Shared settings for every project of the solution.
+    Paths: change SteamPath (or any single path) here, or pass it on the command line
+    (dotnet build -p:SteamPath="D:\Steam"), if the game is installed elsewhere.
+  -->
+  <PropertyGroup>
+    <SteamPath Condition="'$(SteamPath)' == ''">C:\Program Files (x86)\Steam</SteamPath>
+    <GamePath Condition="'$(GamePath)' == ''">$(SteamPath)\steamapps\common\Cities_Skylines</GamePath>
+    <ManagedPath Condition="'$(ManagedPath)' == ''">$(GamePath)\Cities_Data\Managed</ManagedPath>
+    <WorkshopPath Condition="'$(WorkshopPath)' == ''">$(SteamPath)\steamapps\workshop\content\255710</WorkshopPath>
+    <!-- Procedural Objects and Intersection Marking Tool: needed only to compile the two integrations -->
+    <PoPath Condition="'$(PoPath)' == ''">$(WorkshopPath)\1094334744</PoPath>
+    <ImtPath Condition="'$(ImtPath)' == ''">$(WorkshopPath)\2140418403</ImtPath>
+  </PropertyGroup>
+
+  <!--
+    The game runs on Unity's old Mono: the mod must be compiled against the game's own mscorlib 2.0
+    (Cities_Data\Managed), not against a .NET Framework installed on the PC. FrameworkPathOverride points
+    the build there, so no targeting pack and no NuGet package are needed.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <FrameworkPathOverride>$(ManagedPath)</FrameworkPathOverride>
+    <!-- no reference-assembly package from NuGet: the game's own libraries are used instead -->
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <NoStdLib>true</NoStdLib>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- as in the template: XML documentation of public members (also what StyleCop checks) -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <NoWarn>$(NoWarn);0618;0414;0219;0169;0649</NoWarn>
+    <SourceDir>$(MSBuildThisFileDirectory)Source\</SourceDir>
+  </PropertyGroup>
+
+  <!--
+    [revision 25] NuGet packages, as in algernon's mods (template: github.com/algernon-A/EightyOne2):
+    - CitiesHarmony.API: the standard way to use Harmony in CS1 (checks that the Workshop mod "Harmony" is there, asks to
+      subscribe to it if not, gives the Harmony 2 reference for compiling). CitiesHarmony.API.dll is installed next to the mod;
+      CitiesHarmony.Harmony.dll is NOT installed (the Workshop mod "Harmony" provides it at runtime).
+    - StyleCop.Analyzers: code style checks, shown as warnings (they never stop the build).
+  -->
+  <ItemGroup>
+    <PackageReference Include="CitiesHarmony.API" Version="2.2.0" />
+    <PackageReference Include="StyleCop.Analyzers" Version="1.1.118">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)stylecop.json" Link="stylecop.json" />
+    <Compile Include="$(MSBuildThisFileDirectory)GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
+  </ItemGroup>
+
+  <!-- game libraries: referenced, never copied next to the mod -->
+  <ItemGroup>
+    <Reference Include="mscorlib"><HintPath>$(ManagedPath)\mscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System"><HintPath>$(ManagedPath)\System.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Core"><HintPath>$(ManagedPath)\System.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(ManagedPath)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ColossalManaged"><HintPath>$(ManagedPath)\ColossalManaged.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ICities"><HintPath>$(ManagedPath)\ICities.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(ManagedPath)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

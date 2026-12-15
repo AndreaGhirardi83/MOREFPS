@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Step 2 of 3: Intersection Marking Tool integration. Embedded inside MoreFPS.dll and loaded at runtime
+    only if IMT is present, so the core never references IntersectionMarkingTool.dll.
+  -->
+  <PropertyGroup>
+    <AssemblyName>MoreFPS.IMT</AssemblyName>
+    <RootNamespace>MoreFPS</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)ImtCull.cs" Link="ImtCull.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MoreFPS.Reference\MoreFPS.Reference.csproj" Private="false" />
+    <Reference Include="IntersectionMarkingTool"><HintPath>$(ImtPath)\IntersectionMarkingTool.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="IntersectionMarkingTool.API"><HintPath>$(ImtPath)\IntersectionMarkingTool.API.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

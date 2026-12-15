@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Step 3 of 3: the mod. Same source files as MoreFPS.Reference, plus the two integrations embedded as
+    resources. Output in bin\Release\: MoreFPS.dll and CitiesHarmony.API.dll, the two files to install.
+    Install (with the game closed) into %LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\ :
+      MoreFPS.dll copied as CullingIntelligente.dll (old file name kept on purpose: a second copy with another name
+      would load the mod twice), and CitiesHarmony.API.dll as it is.
+  -->
+  <PropertyGroup>
+    <AssemblyName>MoreFPS</AssemblyName>
+    <RootNamespace>MoreFPS</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)Culling.cs" Link="Culling.cs" />
+    <Compile Include="$(SourceDir)Occlusione.cs" Link="Occlusione.cs" />
+    <Compile Include="$(SourceDir)OccCore.cs" Link="OccCore.cs" />
+    <Compile Include="$(SourceDir)Pannello.cs" Link="Pannello.cs" />
+    <Compile Include="$(SourceDir)Patch.cs" Link="Patch.cs" />
+  </ItemGroup>
+  <!-- build order only: the integrations must exist before this project embeds them -->
+  <ItemGroup>
+    <ProjectReference Include="..\MoreFPS.PO\MoreFPS.PO.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\MoreFPS.IMT\MoreFPS.IMT.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\MoreFPS.PO\bin\$(Configuration)\MoreFPS.PO.dll" LogicalName="MoreFPS.PO.dll" Visible="false" />
+    <EmbeddedResource Include="..\MoreFPS.IMT\bin\$(Configuration)\MoreFPS.IMT.dll" LogicalName="MoreFPS.IMT.dll" Visible="false" />
+  </ItemGroup>
+  <!--
+    [revision 25] automatic install after the build, as DeployToModDirectory in algernon's mods, but OFF by default:
+    it runs only with  dotnet build -p:Deploy=true  (or Deploy=true in Visual Studio), so an ordinary build never
+    overwrites the installed mod. Use it only with the game closed.
+  -->
+  <Target Name="DeployToModDirectory" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
+    <PropertyGroup>
+      <DeployDir>$(LOCALAPPDATA)\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\</DeployDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(DeployDir)CullingIntelligente.dll" />
+    <Copy SourceFiles="$(TargetDir)CitiesHarmony.API.dll" DestinationFolder="$(DeployDir)" />
+  </Target>
+</Project>

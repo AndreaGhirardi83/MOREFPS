@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Step 2 of 3: Procedural Objects integration. Embedded inside MoreFPS.dll and loaded at runtime only
+    if Procedural Objects is present, so the core never references ProceduralObjects.dll.
+  -->
+  <PropertyGroup>
+    <AssemblyName>MoreFPS.PO</AssemblyName>
+    <RootNamespace>MoreFPS</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)PoCull.cs" Link="PoCull.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MoreFPS.Reference\MoreFPS.Reference.csproj" Private="false" />
+    <Reference Include="ProceduralObjects"><HintPath>$(PoPath)\ProceduralObjects.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(ManagedPath)\Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

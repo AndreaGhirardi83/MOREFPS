@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Imported after the SDK defaults: the mod is always built optimized and without debug files, also in the
+    Debug configuration that Visual Studio selects by default (an unoptimized build would cost fps in game).
+  -->
+  <PropertyGroup>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+</Project>

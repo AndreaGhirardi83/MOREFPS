@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Step 1 of 3: the mod core WITHOUT the integrations inside. It is never installed: it exists only so
+    that MoreFPS.PO and MoreFPS.IMT can be compiled against the core types (same assembly name "MoreFPS").
+  -->
+  <PropertyGroup>
+    <AssemblyName>MoreFPS</AssemblyName>
+    <RootNamespace>MoreFPS</RootNamespace>
+    <!-- same sources as the MoreFPS project: style warnings and documentation file only there, not twice -->
+    <RunAnalyzers>false</RunAnalyzers>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)Culling.cs" Link="Culling.cs" />
+    <Compile Include="$(SourceDir)Occlusione.cs" Link="Occlusione.cs" />
+    <Compile Include="$(SourceDir)OccCore.cs" Link="OccCore.cs" />
+    <Compile Include="$(SourceDir)Pannello.cs" Link="Pannello.cs" />
+    <Compile Include="$(SourceDir)Patch.cs" Link="Patch.cs" />
+  </ItemGroup>
+</Project>
