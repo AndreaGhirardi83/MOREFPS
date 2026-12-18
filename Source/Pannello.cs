@@ -318,7 +318,7 @@ namespace MoreFPS
                     "Ctrl+Shift+U   occlusion: measuring on / off\n" +
                     "Ctrl+Shift+J   occlusion: really hide / measure only\n" +
                     "Ctrl+Shift+B   automatic A/B test (camera still)\n" +
-                    "Ctrl+Shift+V   show the occlusion view over the game (red = occluders)\n" +
+                    "Ctrl+Shift+V   show the occlusion view over the game (red terrain, blue buildings, yellow PO)\n" +
                     "\nSeparate mod CS1 Profiler:\n" +
                     "Ctrl+Shift+P   basic measurement (20 s)\n" +
                     "Ctrl+Shift+O   full measurement (20 s)", stTesto);

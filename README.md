@@ -68,6 +68,10 @@ standard for CS1 mods. `Mod.OnEnabled` calls `HarmonyHelper.DoOnHarmonyReady` (a
 is missing); patches are applied when a city is loaded, only if `HarmonyHelper.IsHarmonyInstalled`, and removed when it is
 unloaded (`UnpatchAll` with this mod's id). The legacy `mcs` script does not handle the NuGet packages any more.
 
+Revision 27 (17 December 2026):
+- Occlusion overlay (Ctrl+Shift+V) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
+  (A finer terrain rule along roads, revision 26, was tested in game and gave no measurable gain: not kept.)
+
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`
 - Data folder `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS\`: `shape_cache.bin` (shape cache, version 3),

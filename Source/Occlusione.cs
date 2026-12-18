@@ -56,6 +56,12 @@ namespace MoreFPS
         static float[][] pirMinL, pirMinS;     // minimum pyramids (to say "visible" right away)
         static int[] livW, livH;
         static float[][] privati;              // a complete buffer per core (phase 1)
+        // [revision 27] overlay by occluder type (Ctrl+Shift+V), only while it is on: each core keeps a copy of its buffer
+        // after the buildings and one after the Procedural Objects; the merge says, pixel by pixel, which of the three
+        // (terrain, building, PO) is the closest. tipoL/tipoS: 0 empty, 1 terrain, 2 building, 3 PO (reading / writing, as the pyramids)
+        static float[][] privEdi, privOgg, jPrivEdi, jPrivOgg;
+        static byte[] tipoL, tipoS;
+        static bool tipiL, tipiS, jTipi;
         static LocalRaster[] locali;
         static float[] vpL = new float[16], vpS = new float[16];
         static float projXL, projYL, projXS, projYS;
@@ -434,6 +440,7 @@ namespace MoreFPS
             }
             privati = new float[NumeroCore][];
             for (int i = 0; i < NumeroCore; i++) privati[i] = new float[W * H];
+            privEdi = null; privOgg = null; tipoL = null; tipoS = null; tipiL = false; tipiS = false;   // [revision 27]
             letturaValida = false;
             frameLettura = -1;
             Anteprima = null;
@@ -903,6 +910,7 @@ namespace MoreFPS
                 && projXS == projXL && projYS == projYL && nearS == nearL;
             float[][] t = pirL; pirL = pirS; pirS = t;
             t = pirMinL; pirMinL = pirMinS; pirMinS = t;
+            { byte[] tb = tipoL; tipoL = tipoS; tipoS = tb; bool tv = tipiL; tipiL = tipiS; tipiS = tv; }   // [revision 27]
             Array.Copy(vpS, vpL, 16);
             normeVp = false;   // [revision 6] the norms of the matrix rows (sphere test) must be recomputed
             projXL = projXS; projYL = projYS; nearL = nearS;
@@ -954,6 +962,22 @@ namespace MoreFPS
             jGriglia = bm.m_buildingGrid;
             jRes = BuildingManager.BUILDINGGRID_RESOLUTION;
             jCella = BuildingManager.BUILDINGGRID_CELL_SIZE;
+            // [revision 27] overlay by type: the copies exist only while the overlay is on (allocated here, cores stopped)
+            jTipi = Sovrapposizione;
+            if (jTipi)
+            {
+                int np = W * H;
+                if (privEdi == null || privEdi.Length != NumeroCore || privEdi[0].Length != np)
+                {
+                    privEdi = new float[NumeroCore][]; privOgg = new float[NumeroCore][];
+                    for (int i = 0; i < NumeroCore; i++) { privEdi[i] = new float[np]; privOgg[i] = new float[np]; }
+                }
+                if (tipoS == null || tipoS.Length != np) tipoS = new byte[np];
+                if (tipoL == null || tipoL.Length != np) { tipoL = new byte[np]; tipiL = false; }
+            }
+            else { privEdi = null; privOgg = null; }   // overlay off: the per-core copies (several MB) are released
+            jPrivEdi = privEdi; jPrivOgg = privOgg;
+            tipiS = jTipi;
             jTerreno = false;
             camSottoTerreno = false;
             jPoSotto = false;
@@ -2396,6 +2420,7 @@ namespace MoreFPS
                         }
 
                     t2 = Stopwatch.GetTimestamp();
+                    if (jTipi) Array.Copy(d, jPrivEdi[indice], d.Length);   // [revision 27] overlay by type: buildings only
                     // [revision 9] large Procedural Objects: one row of 384 m squares at a time, like buildings
                     // (an error here must not make this core skip the terrain)
                     try
@@ -2406,6 +2431,7 @@ namespace MoreFPS
                                 scatole += PoRiga(ist, fl, z, m, d, w, h, L, angoli, cx, cy, cz, ref poDisegnati);
                     }
                     catch (Exception) { }
+                    if (jTipi) Array.Copy(d, jPrivOgg[indice], d.Length);   // [revision 27] overlay by type: buildings + PO
                     t2p = Stopwatch.GetTimestamp();
                     // terrain
                     if (jTerreno)
@@ -2502,6 +2528,26 @@ namespace MoreFPS
                         OccCore.PiramideRighe(pirS, pirMinS, livW, livH, l, y0 >> l, y1 == h ? livH[l] : (y1 >> l));
                 }
                 catch (Exception) { }
+                // [revision 27] overlay by type: who is the closest in every pixel of the band (only while the overlay is on;
+                // after the pyramid and in its own try: an error here can only spoil the overlay)
+                if (jTipi)
+                {
+                    try
+                    {
+                        int y0 = (indice * h / n) & ~3, y1 = indice == n - 1 ? h : (((indice + 1) * h / n) & ~3);
+                        float[] dst = pirS[0];
+                        byte[] tp = tipoS; float[][] pe = jPrivEdi, pog = jPrivOgg;
+                        for (int i = y0 * w, fine = y1 * w; i < fine; i++)
+                        {
+                            float f = dst[i];
+                            if (f >= float.MaxValue) { tp[i] = 0; continue; }
+                            float me = float.MaxValue, mo = float.MaxValue;
+                            for (int k = 0; k < n; k++) { if (pe[k][i] < me) me = pe[k][i]; if (pog[k][i] < mo) mo = pog[k][i]; }
+                            tp[i] = f < mo ? (byte)1 : (mo < me ? (byte)3 : (byte)2);
+                        }
+                    }
+                    catch (Exception) { }
+                }
                 Interlocked.Add(ref rtFusione, Stopwatch.GetTimestamp() - t4);
                 if (Interlocked.Decrement(ref fase2) == 0)
                 {
@@ -6835,8 +6881,8 @@ namespace MoreFPS
 
         // buffer preview: gray = something that occludes (light near, dark far; the buffer contains the depth
         // along the camera axis, in meters), black = empty.
-        // Overlay (Ctrl+Shift+O): the same buffer full screen over the game, transparent red where it occludes,
-        // to check that the occlusion view matches the game view.
+        // Overlay (Ctrl+Shift+V): the same buffer full screen over the game, transparent where it occludes (red terrain,
+        // blue buildings, yellow Procedural Objects [revision 27]), to check that the occlusion view matches the game view.
         public static bool Sovrapposizione;
         public static Texture2D AnteprimaSopra;
         static Color32[] pxAnteprima, pxSopra;
@@ -6869,8 +6915,16 @@ namespace MoreFPS
                     AnteprimaSopra.filterMode = FilterMode.Point;
                 }
                 if (pxSopra == null || pxSopra.Length != n) pxSopra = new Color32[n];
+                // [revision 27] colour by type of the closest occluder: red terrain, blue buildings, yellow Procedural
+                // Objects. Until the first calculation with the overlay on (at most 15 frames), all red as before.
+                byte[] tp = tipiL ? tipoL : null;
+                if (tp != null && tp.Length < n) tp = null;
                 for (int i = 0; i < n && i < d.Length; i++)
-                    pxSopra[i] = d[i] >= float.MaxValue ? new Color32(0, 0, 0, 0) : new Color32(255, 30, 30, 110);
+                {
+                    if (d[i] >= float.MaxValue) { pxSopra[i] = new Color32(0, 0, 0, 0); continue; }
+                    int ti = tp != null ? tp[i] : 1;
+                    pxSopra[i] = ti == 2 ? new Color32(40, 110, 255, 120) : ti == 3 ? new Color32(255, 210, 0, 120) : new Color32(255, 30, 30, 110);
+                }
                 AnteprimaSopra.SetPixels32(pxSopra);
                 AnteprimaSopra.Apply();
             }

@@ -1160,7 +1160,7 @@ namespace MoreFPS
             if (ctrl && shift && Input.GetKeyDown(KeyCode.V))
             {
                 Occlusion.Sovrapposizione = !Occlusion.Sovrapposizione;
-                Mostra("Occlusion buffer over the game view: " + (Occlusion.Sovrapposizione ? "ON (red = occluders)" : "off"), 4f);
+                Mostra("Occlusion buffer over the game view: " + (Occlusion.Sovrapposizione ? "ON (red = terrain, blue = buildings, yellow = Procedural Objects)" : "off"), 4f);
             }
             if (Occlusion.Sovrapposizione) Occlusion.AggiornaAnteprime();
             if (ctrl && shift && Input.GetKeyDown(KeyCode.B)) AvviaAB();
