@@ -338,11 +338,6 @@ namespace MoreFPS
             }
         }
 
-        public static bool TestRettangolo(float[][] pir, int[] livW, int x0, int x1, int y0, int y1, float vicino)
-        {
-            return TestRettangolo(pir, null, livW, x0, x1, y0, y1, vicino);
-        }
-
         // true if the whole rectangle [x0..x1] x [y0..y1] (level 0 pixels, already inside the screen)
         // has an occluder closer than "vicino" in front of it. Starts from a coarse level and descends only where needed.
         // With pirMin: if a touched block is ENTIRELY farther than the object, the object is visible (fast exit).
@@ -422,7 +417,6 @@ namespace MoreFPS
         {
             public int nx, ny, nz;
             public float mnx, mny, mnz, dx, dy, dz;
-            public bool[] superficie;
         }
 
         static int Dim(float lato, int min, int max)
@@ -441,7 +435,6 @@ namespace MoreFPS
             float lx = Math.Max(mxx - mnx, 1e-3f), ly = Math.Max(mxy - mny, 1e-3f), lz = Math.Max(mxz - mnz, 1e-3f);
             g.nx = Dim(lx, 8, maxPianta); g.ny = Dim(ly, 8, 128); g.nz = Dim(lz, 8, maxPianta);
             g.dx = lx / g.nx; g.dy = ly / g.ny; g.dz = lz / g.nz;
-            g.superficie = new bool[g.nx * g.ny * g.nz];
             return g;
         }
 
@@ -576,7 +569,7 @@ namespace MoreFPS
             // resting on the terrain): it is also viewed from below, a model without a bottom stays "open".
             public bool suolo = true;
             public float[] tappi;              // added opaque rectangles (blind walls toward the neighbors): 12 numbers = 4 corners
-            public int ntappi; public float areaTappi;
+            public int ntappi;
             internal float[] tx = new float[4], ty = new float[4], tz = new float[4];
             // statistics
             public int mappe; public long triDisegnati;

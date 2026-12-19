@@ -70,7 +70,30 @@ unloaded (`UnpatchAll` with this mod's id). The legacy `mcs` script does not han
 
 Revision 27 (17 December 2026):
 - Occlusion overlay (Ctrl+Shift+V) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
-  (A finer terrain rule along roads, revision 26, was tested in game and gave no measurable gain: not kept.)
+  (A finer terrain rule along roads, revision 26, was tested in game and gave no measurable gain: not kept then; it
+  comes back, made safe, in revision 28.)
+
+Revision 28 (19 December 2026): full code review (several rounds, the last one finding nothing) and cleanup.
+- Problem icons: a road segment or node with a problem icon is never skipped (the game draws the icon inside the same
+  call); a building that was remembered hidden is checked again when it gets an icon (the icon state is read once).
+- IMT trees along a road are counted as drawn content of the segment, so they no longer disappear with a "lanes only" road.
+- Sun direction that cannot be computed: shadows are treated as unknown (conservative) instead of absent.
+- An invalid (NaN) depth in the projected-box test means "visible".
+- After occlusion is stopped and restarted, or a new city is loaded: a job started before is discarded, never read; the
+  terrain-height, small-shadow terrain and network-node memories of the previous map are cleared; a building-shape
+  analysis of the previous city can no longer publish its result (generation check and writes under the same lock).
+- A/B test: the setting saved and restored is the one from before the test (also if the test is interrupted, the city
+  is unloaded or the settings are reloaded); a change made during the test applies after it (the panel button reads
+  "Culling after test: ON/off"); Ctrl+Shift+K is ignored during the test; the ON phases wait for the terrain occluder.
+- The panel saves a change made less than one second before it is closed.
+- Removed code that nothing used any more (unused overloads, an array that was never read, leftover test fields).
+- Terrain along roads: the finer rule of revision 26 is back (16 m sub-cells lowered only where a network that cuts the
+  terrain really passes), now built on top of revision 25: the 64 m cells and the 256 m blocks use exactly the rule of
+  revision 25, and every 16 m sub-cell is at least as high as with it (every occluder height is at least that of
+  revision 25). The walls between sub-cells are all drawn, so the restored steps leave no gaps in the buffer. The first
+  terrain pass after loading uses the rule of revision 25 (ready as fast as before); a second pass refines the cells
+  with roads. While the map has a terrain-cutting segment whose box is wider than 320 m along x or z (only with
+  mods: the game splits roads every 100 m) the finer rule is off; the statistics panel says so.
 
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`

@@ -97,8 +97,6 @@ namespace MoreFPS
             return false;
         }
 
-        static string AltriProprietari(MethodBase m, string[] tipi) { return AltriProprietari(m, tipi, null); }
-
         static string AltriProprietari(MethodBase m, string[] tipi, string gestore)
         {
             try

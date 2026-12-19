@@ -18,6 +18,8 @@ namespace MoreFPS
     public static class Settings
     {
         public static bool Attivo = true;
+        // [revision 28] during the A/B test Attivo is switched on and off: the value saved is the one from before the test
+        public static bool ProvaAB, AttivoPrimaProva;
         public static bool CullingProp = true;
         public static float SogliaDecal = 6f;        // [revision 11] default values tuned on a 4K screen
         public static float SogliaProp = 5.75f;
@@ -80,7 +82,7 @@ namespace MoreFPS
                     string k = kv[0].Trim(), v = kv[1].Trim();
                     switch (k)
                     {
-                        case "Enabled": Attivo = v == "1"; break;
+                        case "Enabled": if (ProvaAB) AttivoPrimaProva = v == "1"; else Attivo = v == "1"; break;   // [revision 28] A/B test: phase state untouched
                         case "CullSmallProps": CullingProp = v == "1"; break;
                         case "DecalThreshold": SogliaDecal = F(v); break;
                         case "PropThreshold": SogliaProp = F(v); break;
@@ -133,7 +135,7 @@ namespace MoreFPS
             {
                 System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
                 File.WriteAllText(File_(),
-                    "Enabled=" + (Attivo ? "1" : "0") + "\n" +
+                    "Enabled=" + ((ProvaAB ? AttivoPrimaProva : Attivo) ? "1" : "0") + "\n" +
                     "CullSmallProps=" + (CullingProp ? "1" : "0") + "\n" +
                     "DecalThreshold=" + SogliaDecal.ToString(ci) + "\n" +
                     "PropThreshold=" + SogliaProp.ToString(ci) + "\n" +
@@ -231,7 +233,7 @@ namespace MoreFPS
         {
             Settings.Carica();
             UIHelperBase g = helper.AddGroup("General  (in game: panel with Ctrl+Shift+M or the MF button)");
-            Casella(g, "Culling enabled", Settings.Attivo, v => Settings.Attivo = v);
+            Casella(g, "Culling enabled", Settings.ProvaAB ? Settings.AttivoPrimaProva : Settings.Attivo, v => { if (Settings.ProvaAB) Settings.AttivoPrimaProva = v; else Settings.Attivo = v; });   // [revision 28] during the A/B test: the value restored at the end
             Casella(g, "Hysteresis (prevents popping)", Settings.Isteresi, v => Settings.Isteresi = v);
 
             UIHelperBase nota = helper.AddGroup("Pixel values below are 4K pixels, scaled to your resolution automatically");
@@ -997,13 +999,13 @@ namespace MoreFPS
         float abInizio;
         int abFot;
         float[] abFps = new float[4];
-        bool abOriginale;
         float abPoZero = -1f;
+        int abTerrFrame = -1;   // [revision 28] frame at which the terrain occluder was last seen ready
 
         void AvviaAB()
         {
             if (abFase >= 0) return;
-            abOriginale = Settings.Attivo;
+            Settings.AttivoPrimaProva = Settings.Attivo; Settings.ProvaAB = true;   // [revision 28] value restored at the end of the test
             Settings.Attivo = false;
             abFase = 0; abFot = 0; abInizio = Time.realtimeSinceStartup;
         }
@@ -1027,9 +1029,15 @@ namespace MoreFPS
             // for the buffer latency. The 10:02 test had measured the first ON phase with the PO occluders still at zero
             bool poPronti = Occlusion.PoInAttesa == 0 && !Occlusion.PoNuoviPendenti;
             if (!poPronti) abPoZero = -1f; else if (abPoZero < 0f) abPoZero = ora;
-            bool attesaPo = !misura && stato == "ON" && trascorso < 30f && (!poPronti || ora - abPoZero < 1.5f);
+            bool terrPronto = Occlusion.TerrenoPronto;   // [revision 28] each OFF->ON switch rebuilds the terrain occluder
+            // [revision 28] and ~96 frames more once it is ready: with a still camera an object seen visible is tested again
+            // only after 47-93 frames (2 + (slot & 3) + up to 12 by distance, plus 45-76), so the first frames with the full
+            // terrain still draw what it now covers
+            if (!terrPronto) abTerrFrame = -1; else if (abTerrFrame < 0) abTerrFrame = Time.frameCount;
+            bool terrAssestato = terrPronto && Time.frameCount - abTerrFrame >= 96;
+            bool attesaPo = !misura && stato == "ON" && trascorso < 30f && (!poPronti || !terrAssestato || ora - abPoZero < 1.5f);
             messaggio = string.Format("A/B test running: phase {0}/4 culling {1} {2} - do not move the camera", abFase / 2 + 1, stato,
-                misura ? "(measuring)" : attesaPo ? "(settling, waiting for Procedural Objects occluders: " + Occlusion.PoInAttesa + ")" : "(settling)");
+                misura ? "(measuring)" : attesaPo ? (!terrAssestato ? "(settling, waiting for the terrain occluder)" : "(settling, waiting for Procedural Objects occluders: " + Occlusion.PoInAttesa + ")") : "(settling)");
             messaggioFino = ora + 1f;
             if (trascorso < durata || attesaPo) return;
             if (misura) abFps[abFase / 2] = abFot / trascorso;
@@ -1049,7 +1057,8 @@ namespace MoreFPS
                 if (off > 0f && on > 0f)
                     UltimoAB = string.Format("Last A/B test ({0:HH:mm}, camera still, whole mod): {1:0.0} -> {2:0.0} fps ({3:+0;-0}%), frame {4:0} -> {5:0} ms: saves {6:0} ms per frame",
                         DateTime.Now, off, on, guad, 1000f / off, 1000f / on, 1000f / off - 1000f / on);
-                Settings.Attivo = abOriginale;
+                Settings.Attivo = Settings.AttivoPrimaProva;   // [revision 28] includes a change made during the test
+                Settings.ProvaAB = false;
                 abFase = -1;
                 return;
             }
@@ -1150,7 +1159,7 @@ namespace MoreFPS
         {
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.K))
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.K) && abFase < 0)   // [revision 28] not during the A/B test
             {
                 Settings.Attivo = !Settings.Attivo;
                 Settings.Salva();
@@ -1308,6 +1317,6 @@ namespace MoreFPS
             Panel.Disegna(testoStat, Occlusion.Testo, AvviaAB, abFase >= 0);
         }
 
-        void OnDestroy() { Occlusion.Ferma(); }
+        void OnDestroy() { if (abFase >= 0) { Settings.Attivo = Settings.AttivoPrimaProva; Settings.ProvaAB = false; abFase = -1; } Occlusion.Ferma(); }   // [revision 28] interrupted A/B test: restore the setting
     }
 }

@@ -36,9 +36,10 @@ namespace MoreFPS
         // [revision 7] trees along the lines: only the small-shadow ticket (the drawing does not change)
         public static void PrefixAlberoOmbra(TreeInfo info, ref IMT.Utilities.MarkingObjectItemData data)
         {
+            Occlusion.Figli++;   // [revision 28] drawn with Graphics.DrawMesh inside the segment: not part of a "lanes only" road
             if (Occlusion.OmbreAttive && (object)info != null) Occlusion.OmbraAlbero(info, data.position, data.scale, Occlusion.CAT_IMT);
         }
 
-        public static void PostfixAlberoOmbra() { Occlusion.ombFig = 0; }
+        public static void PostfixAlberoOmbra() { Occlusion.ombFig = 0; if (Occlusion.Figli > 0) Occlusion.Figli--; }
     }
 }

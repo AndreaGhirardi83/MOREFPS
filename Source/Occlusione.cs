@@ -13,7 +13,10 @@
 // - Buildings: boxes derived from the real shape of the model (interior voxels by visibility, see OccCore.cs), computed
 //   once per building type on a separate thread. Courtyards, stadiums, canopies, pylons stay "empty".
 //   Beyond the LOD distance the intersection between model and LOD is used. Unreadable model: box reduced with the sliders.
-// - Terrain: 64 m cells at the minimum height minus 4 m; cells with networks or buildings that cut the terrain are excluded.
+// - Terrain: 64 m cells at the minimum height minus 1 m; cells with buildings that cut the terrain are excluded; under networks
+//   that cut it the 64 m cell (and the 256 m blocks made from it) goes below their lowest point, as in revision 25, while
+//   the 16 m sub-cells go down only where a network really passes [revision 26, kept since revision 28: never lower
+//   than with the rule of revision 25].
 // - [revision 9] Large Procedural Objects: interior boxes derived from the model of EACH object (same visibility method
 //   as buildings), rotated like the object. The part that knows PO is in PoCull.cs; here there is only the
 //   generic part (snapshot for the cores, shapes, changes). See "PROCEDURAL OBJECTS AS OCCLUDERS" further down.
@@ -33,7 +36,6 @@ namespace MoreFPS
         public const int NCAT = 16;
         public static readonly string[] NOMI = { "props", "decals", "IMT", "roads", "intersections", "buildings", "citizens", "vehicles", "parked vehicles", "small trees", "medium trees", "large trees", "Procedural Objects", "terrain and water", "distant blocks", "whole areas" };
         public static readonly string[] CHIAVI = { "props", "decals", "imt", "roads", "intersections", "buildings", "citizens", "vehicles", "parked", "trees_small", "trees_medium", "trees_large", "po", "terrain", "blocks", "areas" };
-        // names used in previous versions (saved settings)
 
         static readonly int[] RIS_W = { 256, 384, 512 };
         static readonly int[] RIS_H = { 144, 216, 288 };
@@ -457,6 +459,7 @@ namespace MoreFPS
             }
             catch (Exception) { }
             letturaValida = false;
+            scartaLavoroVecchio = inCorso;   // [revision 28] a job still in flight from before Ferma must not be read
             cameraFermaPrima = false; framePrima = -1;
             // new city or occlusion turned back on: the memory of hidden objects and of cells is no longer valid (same camera
             // after reloading a save = same "view version", but the world can be different)
@@ -517,6 +520,7 @@ namespace MoreFPS
         {
             lock (richieste)
             {
+                genForme++;   // [revision 28] inside the lock: an analysis of the old city cannot publish after the clear
                 richieste.Clear();
                 for (int i = 0; i < infoOcc.Length; i++) { infoOcc[i] = null; richiesto[i] = false; }
             }
@@ -525,7 +529,6 @@ namespace MoreFPS
             // [revision 9] new city: no PO occluders until PoCull is reconnected (Patch.ApplicaPo)
             PoScansione = null; PoLavoro = null; PoStato = "";
             PoGenerazione++; PoSpegni();
-            genForme++;
             Array.Clear(limitiEdifici, 0, limitiEdifici.Length);
             Array.Clear(limitiReti, 0, limitiReti.Length);
             Array.Clear(mem, 0, mem.Length);
@@ -541,6 +544,10 @@ namespace MoreFPS
             analizzati = 0; illeggibili = 0; senzaLod = 0; daMemoria = 0; nonOstacoli = 0;
             fileEsclusi = null; motiviPiatti.Clear();
             CaricaMaiOstacoli();   // [revision 19]
+            // [revision 28] new city: the terrain-height and network-node memories belong to the previous map
+            Interlocked.Increment(ref versioneQuote);
+            Interlocked.Increment(ref versioneTerreno);   // small-shadow terrain caches
+            Array.Clear(nodoPronto, 0, nodoPronto.Length);
         }
 
         static void Azzera()
@@ -682,7 +689,7 @@ namespace MoreFPS
         static int fTest, fCoperti;
         static Vector3 camPausa, fwdPausa;
 
-        static float sommaRisp, sommaCosto, ultimoRisparmio, ultimoCosto;
+        static float sommaRisp, sommaCosto;
         // [revision 8] per-object cost used in the last balance and where it comes from; camera and state of the measured
         // frame (saved at the previous call); sums for the file (per-second balances, camera time)
         static float ultimoCostoOgg; static bool ultimoDaPendenza;
@@ -779,7 +786,6 @@ namespace MoreFPS
                         sommaRisp = 0f; sommaCosto = 0f; nRapporti = 0;
                     }
                 }
-                ultimoRisparmio = risp; ultimoCosto = costo;
             }
             else if (attivoPrima && mValide && mNTest >= 200)
             {
@@ -920,7 +926,11 @@ namespace MoreFPS
             frameLettura = lavoroEsatto ? frameLavoro : -1;
             lavoroFinito = false;
             inCorso = false;
+            // [revision 28] job started before Ferma/Avvia (old world, old camera): swapped out, never read
+            if (scartaLavoroVecchio) { scartaLavoroVecchio = false; letturaValida = false; frameLettura = -1; cameraFermaPrima = false; }
         }
+
+        static bool scartaLavoroVecchio;
 
         // [revision 22] near plane for the occluders: the camera one (2% margin), never below 1 m
         static float NearOstacoli(Camera cam)
@@ -1219,7 +1229,7 @@ namespace MoreFPS
                 ombraX = dir.x * k; ombraZ = dir.z * k;
                 ombreAttive = true;
             }
-            catch (Exception) { ombreAttive = false; }
+            catch (Exception) { ombreAttive = false; ombreIgnote = true; }   // [revision 28] unknown = conservative
         }
 
         // [revision 4] simulation paused: citizens and vehicles are still, so with a still camera the memories
@@ -1601,7 +1611,7 @@ namespace MoreFPS
                     }
                     Interlocked.Increment(ref inAnalisi);
                     try { Analizza(a); }
-                    catch (Exception) { if (a.gen == genForme) infoOcc[a.idx] = VUOTO; }
+                    catch (Exception) { lock (richieste) if (a.gen == genForme) infoOcc[a.idx] = VUOTO; }
                     finally { Interlocked.Decrement(ref inAnalisi); }
                 }
             }
@@ -1901,14 +1911,13 @@ namespace MoreFPS
         {
             OccInfo oi = a.oi;
             MeshF m1 = Converti(a.v1, a.t1);
-            if (m1 == null) { if (a.gen == genForme) infoOcc[a.idx] = VUOTO; return; }
+            if (m1 == null) { lock (richieste) if (a.gen == genForme) infoOcc[a.idx] = VUOTO; return; }
             MeshF m2 = Converti(a.v2, a.t2);
             ulong imp = 0;
             try { imp = Impronta(a); } catch (Exception) { imp = 0; }
             if (imp != 0 && LeggiMemoria(imp, oi))
             {
-                if (a.gen != genForme) return;
-                infoOcc[a.idx] = oi;
+                lock (richieste) { if (a.gen != genForme) return; infoOcc[a.idx] = oi; }   // [revision 28]
                 if (Settings.Diagnostica) RegistraForma(a, m1, m2);
                 if (oi.lontano == null) Interlocked.Increment(ref senzaLod);
                 Interlocked.Increment(ref analizzati);
@@ -2014,8 +2023,7 @@ namespace MoreFPS
                 }
                 oi.lontano = lon;
             }
-            if (a.gen != genForme) return;
-            infoOcc[a.idx] = oi;
+            lock (richieste) { if (a.gen != genForme) return; infoOcc[a.idx] = oi; }   // [revision 28]
             if (imp != 0) ScriviMemoria(imp, oi);
             if (Settings.Diagnostica) { RegistraForma(a, m1, m2); SalvaObjSeScarsa(a, m1); }
             if (oi.lontano == null) Interlocked.Increment(ref senzaLod);
@@ -2039,13 +2047,17 @@ namespace MoreFPS
         static int cursoreGiro;
         static int[] genCella = new int[TG * TG];      // grows when the game modifies the cell: a calculation started before is not written
 
-        static void CalcolaCella(TerrainManager tm, int i, int j)
+        // fine = false: networks with the rule of revision 25 only (first pass after loading, see CicloTerreno)
+        static void CalcolaCella(TerrainManager tm, int i, int j, bool fine)
         {
             float meta = TG * TCELLA * 0.5f;
             int kc = j * TG + i;
             int g0 = Thread.VolatileRead(ref genCella[kc]);
-            float sottoReti;
-            if (TagliaTerreno(i, j, out sottoReti)) { ScriviCella(i, j, float.NaN, g0); return; }
+            // [revision 26] networks that cut the terrain: one floor per 16 m sub-cell, only where they really pass
+            float[] rete = reteLavoro;
+            float sottoReti;   // floor of the whole cell (rule of revision 25, see TagliaTerreno)
+            if (TagliaTerreno(i, j, rete, fine, out sottoReti)) { cellaConReti[kc] = false; ScriviCella(i, j, float.NaN, g0); return; }
+            cellaConReti[kc] = sottoReti < float.MaxValue;
             const int SUB = 16; // points every 4 m (detail grid)
             float min = float.MaxValue;
             float[] sub = subLavoro;   // [revision 18] minimums of the 16 sub-cells (terrain thread only)
@@ -2075,11 +2087,28 @@ namespace MoreFPS
             // networks that cut the terrain (at-grade roads, tunnel ramps, trenches): there the terrain is not drawn
             // and the network replaces it; below the lowest point of the network the terrain is solid
             if (sottoReti < min) min = sottoReti;
-            // [revision 18] same rule for the sub-cells: lowered below the networks of the parent cell, 1 m margin
-            for (int n = 0; n < 16; n++) sub[n] = Math.Min(sub[n], sottoReti) - 1f;
+            // [revision 18] same rule for the sub-cells, 1 m margin.
+            // [revision 26] each sub-cell is lowered only below the networks that pass IN it (before: below the lowest
+            // point of every network touching the 64 m cell, for all 16 sub-cells). A sub-cell is drawn only where it
+            // is higher than its parent (SOGLIA_FINE), so it can never go below the parent: the parent keeps the rule
+            // of revision 25 (lowest point of every segment whose box touches the cell).
+            // [revision 26b] The parent does NOT take the minimum of the sub-cells: their safety margins (half width
+            // + RETE_LATO, junction boxes) reach into neighbouring cells, and through the parent they lowered the 64 m
+            // cells and the 256 m blocks used beyond 3 km: a road in a valley next to a block opened the whole
+            // distant crest (17/12, a city 11 km away left drawn).
+            // [revision 26b] and never below the floor of the parent: where the margins of a network that does not touch
+            // the cell lowered a sub-cell, it stays as in revision 25, never lower (a sub-cell 0.5 m lower could also
+            // fall under the SOGLIA_FINE threshold and leave the parent, lower, in its place)
+            // [revision 28] so, with the parent floor computed exactly as in revision 25 (same grid, see TagliaTerreno),
+            // every occluder height here is >= that of revision 25: max(rete, padre) >= padre gives min(sub, max(rete, padre))
+            // >= min(sub, padre), and the parent cell (and the 256 m blocks made from it) is the same. The fine walls are
+            // all drawn (Parete, tutte) and the screen cull of a sub-cell looks at its whole column, so the higher steps
+            // do not open gaps in the buffer that the flat revision 25 sub-cells did not have.
+            for (int n = 0; n < 16; n++) sub[n] = Math.Min(sub[n], Math.Max(rete[n], sottoReti)) - 1f;
             ScriviCella(i, j, min - 1f, g0, sub);   // 1 m margin for rounding
         }
         static readonly float[] subLavoro = new float[16];
+        static readonly float[] reteLavoro = new float[16];   // [revision 26] network floors per sub-cell (terrain thread only)
 
         static void ScriviCella(int i, int j, float q, int g0) { ScriviCella(i, j, q, g0, null); }
         static void ScriviCella(int i, int j, float q, int g0, float[] sub)
@@ -2119,11 +2148,32 @@ namespace MoreFPS
         }
 
         // networks or buildings that "cut" the terrain (underpasses, trenches, clipping assets): there the terrain is not solid
-        // Buildings that cut the terrain (underpasses, metro entrances...): cell excluded (true). Networks that cut:
-        // sottoReti = lowest point of those networks in the cell (the cell is lowered below it), otherwise +infinity.
-        static bool TagliaTerreno(int i, int j, out float sottoReti)
+        // Buildings that cut the terrain (underpasses, metro entrances...): cell excluded (true).
+        // Networks that cut: padre = lowest point of every segment whose box touches the cell (rule of revision 25, +infinity
+        // if none); rete[n] = floor of sub-cell n (index b * 4 + a, a along x, b along z), that is the lowest point of the
+        // networks that pass in that sub-cell; float.MaxValue where none passes. rete is not computed (left at MaxValue)
+        // when padre is +infinity, and is float.MinValue everywhere (= parent floor) with fine = false.
+        // [revision 26] Before, ALL the cell was lowered below the lowest point of the whole box of every segment touching it:
+        // a road running along a crest and then going down the hill lowered the crest to the bottom of the descent, and
+        // the crest stopped covering what lies behind it (hairpins, valley, city). Now each segment is followed along its
+        // curve (the Bezier curve of its center line) and lowers only the sub-cells it really crosses, below the lowest
+        // point of its own box (the game computes it from the drawn shape). Margins, all on the safe side:
+        //  - sideways: half width of the network + RETE_LATO (the game cuts the terrain inside the road edges; the
+        //    model can be a little wider; the drawn edges differ a little from the center curve);
+        //  - downward: RETE_SOTTO below the lowest point of the segment box (which holds m_minHeight of the network);
+        //  - edges moved by other mods beyond the margin (segment box wider than the curve): whole cell, as before;
+        //  - junctions: the box of the node (with the corners of the intersection) widened, below its lowest point.
+        // Anything that does not add up (nodes missing, curve too long, non-finite numbers): the whole cell below the
+        // lowest point of the segment box, as before.
+        const float RETE_LATO = 8f;      // m beyond the half width of the network
+        const float RETE_PASSO = 2f;     // m between two samples along the curve
+        const float RETE_SOTTO = 0.5f;   // m below (CalcolaCella then removes 1 m more)
+        const float NODO_LATO = 6f;      // m beyond the box of a junction
+
+        static bool TagliaTerreno(int i, int j, float[] rete, bool fine, out float padre)
         {
-            sottoReti = float.MaxValue;
+            padre = float.MaxValue;
+            for (int n = 0; n < 16; n++) rete[n] = float.MaxValue;
             float meta = TG * TCELLA * 0.5f;
             float x0 = -meta + i * TCELLA, x1 = x0 + TCELLA, z0 = -meta + j * TCELLA, z1 = z0 + TCELLA;
             NetManager nm = NetManager.instance;
@@ -2132,6 +2182,8 @@ namespace MoreFPS
             BuildingManager bm = BuildingManager.instance;
             Building[] bb = bm.m_buildings.m_buffer;
             ushort[] bg = bm.m_buildingGrid;
+            // [revision 28] first exactly the rule of revision 25 (same grid, same test): buildings that cut the terrain,
+            // and the floor of the parent cell = lowest point of every segment whose box touches the cell
             for (int gz = Math.Max(0, j - 2); gz <= Math.Min(TG - 1, j + 2); gz++)
                 for (int gx = Math.Max(0, i - 2); gx <= Math.Min(TG - 1, i + 2); gx++)
                 {
@@ -2143,7 +2195,7 @@ namespace MoreFPS
                         if (ni != null && ni.m_clipTerrain)
                         {
                             Bounds b = seg[s].m_bounds;
-                            if (b.max.x >= x0 && b.min.x <= x1 && b.max.z >= z0 && b.min.z <= z1 && b.min.y < sottoReti) sottoReti = b.min.y;
+                            if (b.max.x >= x0 && b.min.x <= x1 && b.max.z >= z0 && b.min.z <= z1 && b.min.y < padre) padre = b.min.y;
                         }
                         s = seg[s].m_nextGridSegment;
                     }
@@ -2161,7 +2213,179 @@ namespace MoreFPS
                         k = bb[k].m_nextGridBuilding;
                     }
                 }
+            // [revision 28] no segment touches the cell: the sub-cell floors could not change anything (CalcolaCella
+            // takes max(rete, padre) and padre is +infinity), so they are not computed
+            if (padre >= float.MaxValue) return false;
+            // first pass after loading: the rule of revision 25 (every sub-cell below the parent floor), so the terrain
+            // is ready as soon as before; the following pass refines it (CicloTerreno)
+            if (!fine) { for (int n = 0; n < 16; n++) rete[n] = float.MinValue; return false; }
+            NetNode[] nodi = nm.m_nodes.m_buffer;
+            ushort[] ng = nm.m_nodeGrid;
+            for (int gz = Math.Max(0, j - 2); gz <= Math.Min(TG - 1, j + 2); gz++)
+                for (int gx = Math.Max(0, i - 2); gx <= Math.Min(TG - 1, i + 2); gx++)
+                {
+                    // junctions (the node grid has the same 64 m cells)
+                    ushort nd = ng[gz * TG + gx];
+                    int guardia = 0;
+                    while (nd != 0 && guardia++ < 65536)
+                    {
+                        // the game cuts the terrain of a junction for each attached segment whose network cuts it
+                        // (NetNode.UpdateJunctionTerrain), even when the network of the node itself does not
+                        NetInfo ni = nodi[nd].Info;
+                        bool taglia = false, suT = false;
+                        float hw = 0f, mh = 0f;
+                        if (ni != null)
+                        {
+                            hw = ni.m_halfWidth;
+                            if (ni.m_clipTerrain)
+                            {
+                                taglia = true; suT = SuTerreno(ni);
+                                if (Finito(ni.m_minHeight)) mh = ni.m_minHeight;
+                            }
+                        }
+                        for (int q = 0; q < 8; q++)
+                        {
+                            ushort sq = nodi[nd].GetSegment(q);
+                            if (sq == 0 || sq >= seg.Length) continue;
+                            NetInfo si = seg[sq].Info;
+                            if (si == null) continue;
+                            if (si.m_halfWidth > hw) hw = si.m_halfWidth;
+                            if (!si.m_clipTerrain) continue;
+                            taglia = true;
+                            if (SuTerreno(si)) suT = true;
+                            if (Finito(si.m_minHeight) && si.m_minHeight < mh) mh = si.m_minHeight;
+                        }
+                        if (taglia) NodoTaglia(ref nodi[nd], hw, mh, suT, x0, z0, rete);
+                        nd = nodi[nd].m_nextGridNode;
+                    }
+                }
+            // segments, followed along their curve: the grid holds them in the cell of their middle point; one cell more
+            // than for the parent (192 m), for the side margins. Segments with a box wider than about 330 m (only with mods) could
+            // reach the cell from farther away: while the map has one, this rule is off (see ControllaRetiLunghe).
+            for (int gz = Math.Max(0, j - 3); gz <= Math.Min(TG - 1, j + 3); gz++)
+                for (int gx = Math.Max(0, i - 3); gx <= Math.Min(TG - 1, i + 3); gx++)
+                {
+                    ushort s = sg[gz * TG + gx];
+                    int guardia = 0;
+                    while (s != 0 && guardia++ < 65536)
+                    {
+                        NetInfo ni = seg[s].Info;
+                        if (ni != null && ni.m_clipTerrain)
+                        {
+                            Bounds b = seg[s].m_bounds;
+                            float R = ni.m_halfWidth + RETE_LATO;
+                            if (!Finito(R) || (b.max.x + R >= x0 && b.min.x - R <= x1 && b.max.z + R >= z0 && b.min.z - R <= z1))
+                                SegmentoTaglia(ref seg[s], nodi, ni, b, x0, z0, rete);
+                        }
+                        s = seg[s].m_nextGridSegment;
+                    }
+                }
             return false;
+        }
+
+        // [revision 26] the whole cell below y (the rule used before for every segment)
+        static void TuttaSotto(float[] rete, float y)
+        {
+            for (int n = 0; n < 16; n++) if (y < rete[n]) rete[n] = y;
+        }
+
+        // [revision 26] sub-cells of the cell (x0, z0) touched by the rectangle [ax, bx] x [az, bz]: floor at most y
+        static void RettangoloSotto(float[] rete, float x0, float z0, float ax, float az, float bx, float bz, float y)
+        {
+            if (bx < x0 || ax > x0 + TCELLA || bz < z0 || az > z0 + TCELLA) return;
+            int a0 = Mathf.Clamp((int)Math.Floor((ax - x0) / FCELLA), 0, 3), a1 = Mathf.Clamp((int)Math.Floor((bx - x0) / FCELLA), 0, 3);
+            int b0 = Mathf.Clamp((int)Math.Floor((az - z0) / FCELLA), 0, 3), b1 = Mathf.Clamp((int)Math.Floor((bz - z0) / FCELLA), 0, 3);
+            for (int c = b0; c <= b1; c++)
+                for (int a = a0; a <= a1; a++)
+                    if (y < rete[c * 4 + a]) rete[c * 4 + a] = y;
+        }
+
+        static bool Finito(float v) { return !float.IsNaN(v) && !float.IsInfinity(v) && Math.Abs(v) < 100000f; }
+
+        // [revision 26] a segment that cuts the terrain, followed along its curve
+        static void SegmentoTaglia(ref NetSegment s, NetNode[] nodi, NetInfo ni, Bounds b, float x0, float z0, float[] rete)
+        {
+            float fondo = b.min.y;
+            if (!Finito(fondo)) fondo = -1000f;   // box not readable: everything goes below (excluded in practice)
+            // the game adds m_minHeight of the network to the lowest point of the box: a positive value would raise it
+            else if (Finito(ni.m_minHeight) && ni.m_minHeight > 0f) fondo -= ni.m_minHeight;
+            // networks whose model is laid on the terrain by the shader (height map): it can be lower than the curve
+            // between the two ends. For them the rule of before (whole cell below the lowest point of the box).
+            if (SuTerreno(ni)) { TuttaSotto(rete, fondo); return; }
+            ushort na = s.m_startNode, ne = s.m_endNode;
+            const NetNode.Flags CREATO = NetNode.Flags.Created;
+            if (na == 0 || ne == 0 || na >= nodi.Length || ne >= nodi.Length
+                || (nodi[na].m_flags & CREATO) == 0 || (nodi[ne].m_flags & CREATO) == 0) { TuttaSotto(rete, fondo); return; }
+            Vector3 p0 = nodi[na].m_position, p3 = nodi[ne].m_position, p1, p2;
+            bool smS = (nodi[na].m_flags & NetNode.Flags.Middle) != 0, smE = (nodi[ne].m_flags & NetNode.Flags.Middle) != 0;
+            NetSegment.CalculateMiddlePoints(p0, s.m_startDirection, p3, s.m_endDirection, smS, smE, out p1, out p2);
+            float lung = (p1 - p0).magnitude + (p2 - p1).magnitude + (p3 - p2).magnitude;
+            if (!Finito(lung) || lung > 2000f || !Finito(p0.x) || !Finito(p0.y) || !Finito(p0.z) || !Finito(p1.x) || !Finito(p1.y) || !Finito(p1.z)
+                || !Finito(p2.x) || !Finito(p2.y) || !Finito(p2.z) || !Finito(p3.x) || !Finito(p3.y) || !Finito(p3.z)) { TuttaSotto(rete, fondo); return; }
+            // mods that move the drawn edges (Node Controller, Adaptive Networks...) patch NetSegment.CalculateCorner: the
+            // box of the game follows the edges, the center curve does not. Box wider than the control points of the curve
+            // + half width + RETE_LATO on any side: the edges are not where the curve says, rule of before.
+            float lim = ni.m_halfWidth + RETE_LATO;
+            if (!Finito(lim) || !Finito(b.min.x) || !Finito(b.max.x) || !Finito(b.min.z) || !Finito(b.max.z) || b.min.x < Math.Min(Math.Min(p0.x, p1.x), Math.Min(p2.x, p3.x)) - lim
+                || b.max.x > Math.Max(Math.Max(p0.x, p1.x), Math.Max(p2.x, p3.x)) + lim
+                || b.min.z < Math.Min(Math.Min(p0.z, p1.z), Math.Min(p2.z, p3.z)) - lim
+                || b.max.z > Math.Max(Math.Max(p0.z, p1.z), Math.Max(p2.z, p3.z)) + lim) { TuttaSotto(rete, fondo); return; }
+            int n = Mathf.Clamp(Mathf.CeilToInt(lung / RETE_PASSO), 1, 1000);
+            // height: the lowest point of the box the game itself computes from the drawn shape (NetSegment.UpdateBounds:
+            // the four corners from CalculateCorner, the control points of both drawn edges, plus m_minHeight of the network,
+            // a value set by the author of the asset: a model that goes deeper than it is not covered, as before).
+            // The drawn road can differ from the curve between the two nodes (ends pulled back from junctions and set to
+            // the node height, flat ends at bends, averaged directions at middle nodes), so its height is not followed
+            // along the curve: every sub-cell the segment crosses goes below the lowest drawn point of the whole segment.
+            // Only the position (x, z) comes from the curve.
+            float yS = fondo - RETE_SOTTO;
+            // samples are evenly spaced in t, and a Bezier curve moves at most 3 x the longest side of its control polygon
+            // per unit of t, so two samples are never farther apart than 3 x lung / n: half of it on each side
+            float R = ni.m_halfWidth + RETE_LATO + 1.5f * lung / n;
+            float cx0 = x0 - R, cx1 = x0 + TCELLA + R, cz0 = z0 - R, cz1 = z0 + TCELLA + R;
+            for (int k = 0; k <= n; k++)
+            {
+                float t = (float)k / n, u = 1f - t;
+                Vector3 p = u * u * u * p0 + 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t * p3;
+                if (p.x < cx0 || p.x > cx1 || p.z < cz0 || p.z > cz1) continue;
+                RettangoloSotto(rete, x0, z0, p.x - R, p.z - R, p.x + R, p.z + R, yS);
+            }
+        }
+
+        // [revision 26] a model of the network that the shader lays on the terrain height map (NetInfo.Segment.m_requireHeightMap,
+        // set by the game from the material): its vertices do not follow the curve. (m_followTerrain only changes how
+        // the game finds directions, not the drawn shape: it does not matter here.)
+        static bool SuTerreno(NetInfo ni)
+        {
+            NetInfo.Segment[] ss = ni.m_segments;
+            if (ss != null)
+                for (int k = 0; k < ss.Length; k++)
+                    if (ss[k] != null && ss[k].m_requireHeightMap) return true;
+            return false;
+        }
+
+        // [revision 26] a junction (or the end of a network) that cuts the terrain: its box with the corners, widened
+        static void NodoTaglia(ref NetNode nd, float halfWidth, float minHeight, bool suTerreno, float x0, float z0, float[] rete)
+        {
+            Bounds b = nd.m_bounds;
+            Vector3 p = nd.m_position;
+            Vector3 mn = b.min, mx = b.max;
+            if (!Finito(p.x) || !Finito(p.y) || !Finito(p.z)) return;
+            if (!Finito(halfWidth)) { TuttaSotto(rete, Finito(b.min.y) ? Math.Min(p.y, b.min.y) - 10f : -1000f); return; }   // broken asset
+            float r = halfWidth * 1.5f + NODO_LATO;
+            float ax = p.x - r, bx = p.x + r, az = p.z - r, bz = p.z + r, y = p.y;
+            y += Math.Min(0f, minHeight);   // lowest point of the network models (finite, checked by the caller)
+            if (Finito(mn.x) && Finito(mx.x) && Finito(mn.z) && Finito(mx.z) && Finito(mn.y) && mx.x >= mn.x && mx.z >= mn.z
+                && mx.x - mn.x < 2000f && mx.z - mn.z < 2000f
+                && p.x >= mn.x - 100f && p.x <= mx.x + 100f && p.z >= mn.z - 100f && p.z <= mx.z + 100f)   // box that belongs to this node
+            {
+                ax = Math.Min(ax, mn.x - NODO_LATO); bx = Math.Max(bx, mx.x + NODO_LATO);
+                az = Math.Min(az, mn.z - NODO_LATO); bz = Math.Max(bz, mx.z + NODO_LATO);
+                y = Math.Min(y, mn.y);
+            }
+            if (!suTerreno) { RettangoloSotto(rete, x0, z0, ax, az, bx, bz, y - RETE_SOTTO); return; }
+            // network laid on the terrain (see SegmentoTaglia): if it touches the cell, the whole cell goes below it
+            if (bx >= x0 && ax <= x0 + TCELLA && bz >= z0 && az <= z0 + TCELLA) TuttaSotto(rete, y - RETE_SOTTO);
         }
 
         // cells to recompute; with urgente = true they immediately stop acting as occluders
@@ -2248,6 +2472,42 @@ namespace MoreFPS
             rifaiTerreno = true;
         }
 
+        static volatile int rigaAffina = TG;   // [revision 28] next row of the second pass (TG = done; written by the terrain thread only)
+        static readonly bool[] cellaConReti = new bool[TG * TG];   // [revision 28] some network touched the cell at its last calculation
+
+        // [revision 28] TagliaTerreno finds segments through the grid, which holds each one in the cell of its middle point:
+        // a segment whose box is wider than about 330 m along x or z (only with mods: the game splits roads every 100 m) can
+        // reach a cell from farther than the cells it looks at.
+        // Revision 25 then kept the whole cell below the other networks in it; the finer rule would raise the sub-cells
+        // where it sees no network. So while the map has a segment that cuts the terrain with a box wider than 320 m,
+        // the finer rule is off everywhere (rule of revision 25). Checked about once a second on the terrain thread.
+        static volatile bool retiLunghe;
+
+        static int prossimoControlloReti;
+
+        // true when retiLunghe changed (all the cells with networks must be recalculated)
+        static bool ControllaRetiLunghe()
+        {
+            int ora = Environment.TickCount;
+            if (prossimoControlloReti != 0 && ora - prossimoControlloReti < 0) return false;
+            prossimoControlloReti = ora + 1000;
+            if (prossimoControlloReti == 0) prossimoControlloReti = 1;
+            bool lunghe = false;
+            NetSegment[] seg = NetManager.instance.m_segments.m_buffer;
+            for (int s = 1; s < seg.Length && !lunghe; s++)
+            {
+                if ((seg[s].m_flags & NetSegment.Flags.Created) == 0) continue;
+                NetInfo ni = seg[s].Info;
+                if (ni == null || !ni.m_clipTerrain) continue;
+                Bounds b = seg[s].m_bounds;
+                float sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
+                if (!(sx <= 320f && sz <= 320f)) lunghe = true;   // NaN too
+            }
+            if (lunghe == retiLunghe) return false;
+            retiLunghe = lunghe;
+            return true;
+        }
+
         static void CicloTerreno()
         {
             while (true)
@@ -2261,9 +2521,12 @@ namespace MoreFPS
                         rifaiTerreno = false;
                         terrPronto = false;
                         for (int i = 0; i < terrMin4.Length; i++) terrMin4[i] = float.NaN;
+                        // [revision 28] first pass with the rule of revision 25 (as fast as before: the terrain
+                        // acts as an occluder just as soon), then a second pass refines the cells with networks
+                        rigaAffina = TG;
                         for (terrRiga = 0; terrRiga < TG && !rifaiTerreno; terrRiga++)
-                            for (int i = 0; i < TG; i++) CalcolaCella(tm, i, terrRiga);
-                        if (!rifaiTerreno) terrPronto = true;
+                            for (int i = 0; i < TG; i++) CalcolaCella(tm, i, terrRiga, false);
+                        if (!rifaiTerreno) { rigaAffina = 0; prossimoControlloReti = 0; terrPronto = true; }   // long segments: checked before the second pass
                         continue;
                     }
                     int k = -1;
@@ -2271,12 +2534,22 @@ namespace MoreFPS
                     {
                         if (celleSporche.Count > 0) { k = celleSporche.Dequeue(); cellaInCoda[k] = false; }
                     }
-                    if (k >= 0) { CalcolaCella(tm, k % TG, k / TG); continue; }
+                    if (k >= 0) { CalcolaCella(tm, k % TG, k / TG, !retiLunghe); continue; }
+                    // [revision 28] very long segments that cut the terrain (see ControllaRetiLunghe): fine rule off
+                    if (ControllaRetiLunghe()) { rigaAffina = 0; continue; }
+                    // [revision 28] second pass after loading, one row at a time (the queued cells go first), only the
+                    // cells with networks: the others give the same result with both rules
+                    if (rigaAffina < TG)
+                    {
+                        int r = rigaAffina++;   // advanced first: a cell that throws cannot block the pass
+                        for (int i = 0; i < TG; i++) if (cellaConReti[r * TG + i]) CalcolaCella(tm, i, r, !retiLunghe);
+                        continue;
+                    }
                     // nothing queued: safety net, the whole map in rotation, slowly
                     for (int n = 0; n < 8; n++)
                     {
                         int c = cursoreGiro; cursoreGiro = (cursoreGiro + 1) % (TG * TG);
-                        CalcolaCella(tm, c % TG, c / TG);
+                        CalcolaCella(tm, c % TG, c / TG, !retiLunghe);
                     }
                     Thread.Sleep(2);
                 }
@@ -2332,10 +2605,11 @@ namespace MoreFPS
                 L.py[0] = L.py[1] = L.py[2] = L.py[3] = q;
                 OccCore.Poligono(m, d, w, h, L, 4);
             }
-            if (cx < xa && fi > 0) Parete(m, d, w, h, L, VicinaFine(fi - 1, fj, i0, i1, j0, j1), q, xa, za, xa, zb, cx, cz);
-            if (cx > xb && fi < FG - 1) Parete(m, d, w, h, L, VicinaFine(fi + 1, fj, i0, i1, j0, j1), q, xb, za, xb, zb, cx, cz);
-            if (cz < za && fj > 0) Parete(m, d, w, h, L, VicinaFine(fi, fj - 1, i0, i1, j0, j1), q, xa, za, xb, za, cx, cz);
-            if (cz > zb && fj < FG - 1) Parete(m, d, w, h, L, VicinaFine(fi, fj + 1, i0, i1, j0, j1), q, xa, zb, xb, zb, cx, cz);
+            // [revision 28] fine walls: all of them (tutte = true), see Parete
+            if (cx < xa && fi > 0) Parete(m, d, w, h, L, VicinaFine(fi - 1, fj, i0, i1, j0, j1), q, xa, za, xa, zb, cx, cz, true);
+            if (cx > xb && fi < FG - 1) Parete(m, d, w, h, L, VicinaFine(fi + 1, fj, i0, i1, j0, j1), q, xb, za, xb, zb, cx, cz, true);
+            if (cz < za && fj > 0) Parete(m, d, w, h, L, VicinaFine(fi, fj - 1, i0, i1, j0, j1), q, xa, za, xb, za, cx, cz, true);
+            if (cz > zb && fj < FG - 1) Parete(m, d, w, h, L, VicinaFine(fi, fj + 1, i0, i1, j0, j1), q, xa, zb, xb, zb, cx, cz, true);
         }
 
         // [revision 18] height of what is drawn in a sub-cell (same rule as the cores' loop)
@@ -2350,12 +2624,27 @@ namespace MoreFPS
         static void Parete(float[] m, float[] d, int w, int h, LocalRaster L, float vicina, float q,
                            float x0, float z0, float x1, float z1, float cx, float cz)
         {
+            Parete(m, d, w, h, L, vicina, q, x0, z0, x1, z1, cx, cz, false);
+        }
+
+        // [revision 28] tutte = true (16 m sub-cells): every wall toward a lower neighbor is drawn. Polygons are sampled at
+        // pixel centres, so a skipped low riser between two floors can leave a line of uncovered pixels: with the finer
+        // rule along roads the sub-cells keep their natural steps (revision 25 flattened them under the parent floor),
+        // and skipping those risers could let something far away show through. The wall is inside the solid column, so
+        // drawing it is always safe; it costs a few percent more terrain polygons.
+        static void Parete(float[] m, float[] d, int w, int h, LocalRaster L, float vicina, float q,
+                           float x0, float z0, float x1, float z1, float cx, float cz, bool tutte)
+        {
             float basso = float.IsNaN(vicina) || vicina >= float.MaxValue ? q - 100f : vicina;
-            if (basso > q - 0.5f) return;   // the neighbor is as high or higher: its floor or its wall covers it
-            // wall too low on screen to count (less than half a pixel): skipped
-            float mx = (x0 + x1) * 0.5f - cx, mz = (z0 + z1) * 0.5f - cz;
-            float dist = (float)Math.Sqrt(mx * mx + mz * mz) + 1f;
-            if ((q - basso) * jFocale < 0.5f * dist) return;
+            if (tutte) { if (!(basso < q)) return; }
+            else
+            {
+                if (basso > q - 0.5f) return;   // the neighbor is as high or higher: its floor or its wall covers it
+                // wall too low on screen to count (less than half a pixel): skipped
+                float mx = (x0 + x1) * 0.5f - cx, mz = (z0 + z1) * 0.5f - cz;
+                float dist = (float)Math.Sqrt(mx * mx + mz * mz) + 1f;
+                if ((q - basso) * jFocale < 0.5f * dist) return;
+            }
             L.px[0] = x0; L.pz[0] = z0; L.py[0] = basso;
             L.px[1] = x1; L.pz[1] = z1; L.py[1] = basso;
             L.px[2] = x1; L.pz[2] = z1; L.py[2] = q;
@@ -2479,7 +2768,12 @@ namespace MoreFPS
                                     if (float.IsNaN(p) || !(q > p + SOGLIA_FINE)) continue;   // parent excluded, or nothing to add
                                     // outside the sides of the screen (or behind): no point transforming its polygons
                                     float xc = -meta + (i + 0.5f) * FCELLA, zc = -meta + (j + 0.5f) * FCELLA;
-                                    if (Math.Abs(m[0] * xc + m[1] * q + m[2] * zc + m[3]) > m[12] * xc + m[13] * q + m[14] * zc + m[15] + mrg) continue;
+                                    // [revision 28] tested at the top AND at the parent floor: the column between them only grows
+                                    // with a higher top, and a camera pitched down can move the top off screen while its lower part
+                                    // (which revision 25 drew at the parent height) is still on it
+                                    float xq = m[0] * xc + m[1] * q + m[2] * zc + m[3], wq = m[12] * xc + m[13] * q + m[14] * zc + m[15] + mrg;
+                                    float xp = m[0] * xc + m[1] * p + m[2] * zc + m[3], wp = m[12] * xc + m[13] * p + m[14] * zc + m[15] + mrg;
+                                    if ((xq > wq && xp > wp) || (-xq > wq && -xp > wp)) continue;
                                     ColonnaFine(m, d, w, h, L, i, j, q, cx, cy, cz, fi0, fi1, fj0, fj1);
                                     fatte++;
                                 }
@@ -2677,6 +2971,8 @@ namespace MoreFPS
         public static string PoStato = "";
         public static int PoRegistrati, PoInBuffer, PoCandidati, PoInAttesa;
         public static bool PoNuoviPendenti;   // [revision 17]
+        // [revision 28] for the A/B test: first pass done and the finer second pass along roads too
+        public static bool TerrenoPronto { get { return !Attiva || !Settings.TerrenoOstacolo || (terrPronto && rigaAffina >= TG); } }
 
         const float PIXEL_MIN_PO = 6f;      // a PO counts as an occluder only if its largest face exceeds these calculation pixels
         const float APERTURA_PO_EDIFICIO = 2f;   // [revision 19] POs made from a building: like buildings
@@ -3208,14 +3504,6 @@ namespace MoreFPS
             }
         }
 
-        // oriented box: position, angle (game convention), local minimum and maximum, margin on all sides
-        static void PuntiOBB(Vector3 pos, float angolo, Vector3 lmn, Vector3 lmx, float margine)
-        {
-            float sa, ca;
-            SenCos(angolo, out sa, out ca);
-            PuntiOBB(pos, sa, ca, lmn, lmx, margine);
-        }
-
         // [revision 6] sine and cosine of an object's angle: direct-index table (16384 entries). The objects
         // tested are the same from one frame to the next, with the same angle: almost always the pair is already in the
         // table and the two calls to Math.Sin / Math.Cos are saved (alone about a fifth of the time of a
@@ -3294,9 +3582,7 @@ namespace MoreFPS
             }
         }
 
-        // adds the shadow footprint: every corner projected along the light down to the base height
-        static void AggiungiOmbra() { AggiungiOmbra(float.NaN); }
-
+        // adds the shadow footprint: every corner projected along the light down to the base height.
         // baseY: height on which the shadow falls (NaN = base of the object; for elevated roads = terrain)
         static bool ombraTroncata;
 
@@ -3323,7 +3609,7 @@ namespace MoreFPS
         static bool TestProiettati(float minW, float mnx, float mxx, float mny, float mxy)
         {
             float vicino = minW - (modo == 1 ? 0.05f : 0.1f);
-            if (vicino < OccCore.NEAR) { motivo = MV_DIETRO; return false; }
+            if (!(vicino >= OccCore.NEAR)) { motivo = MV_DIETRO; return false; }   // [revision 28] NaN too: visible
             int x0 = (int)Math.Floor(mnx - 1f), x1 = (int)Math.Ceiling(mxx + 1f);
             int y0 = (int)Math.Floor(mny - 1f), y1 = (int)Math.Ceiling(mxy + 1f);
             if (x1 < 0 || y1 < 0 || x0 >= W || y0 >= H) { motivo = MV_BORDO; return false; }       // outside the screen: the game decides
@@ -3961,7 +4247,7 @@ namespace MoreFPS
         // 32-pixel tiles it covers are marked: an object remembered as hidden must be checked again only if its
         // rectangle on screen touches a tile changed after it was remembered, or if its square
         // changed. A removed occluder, in fact, uncovers only what was behind it on screen.
-        const int TILE = 32, MAXT = 16 * 9;
+        const int TILE = 32;
         static int[] mattStampa = new int[64 * 64];
         static int[] gruppoStampa = new int[NG * NG];
         static int[] gruppoCambiato = new int[NG * NG];
@@ -4412,11 +4698,6 @@ namespace MoreFPS
 
         // game props and decals: rotated only around the vertical. Game convention AngleAxis(angle, down):
         // local x -> (cos, 0, sin), local z -> (-sin, 0, cos). Computed by hand (no Unity calls per prop).
-        public static bool NascondiScatola(int cat, Vector3 pos, float angolo, Vector3 lmn, Vector3 lmx, bool ombra, float margine)
-        {
-            return NascondiScatola(cat, pos.x, pos.y, pos.z, angolo, lmn.x, lmn.y, lmn.z, lmx.x, lmx.y, lmx.z, ombra, margine);
-        }
-
         // [revision 5] the same test with separate numbers: for every prop about ten Unity Vector3 operations are saved
         // (each one is a call with a struct copy) between the caller, this function and ProvaAssi.
         // Same calculations, in the same order: same volume, same memory key, same result.
@@ -4624,6 +4905,9 @@ namespace MoreFPS
                 if (Prepara() == 0) return true;
                 long t0 = Inizio();
                 int slot = SlotId(1, buildingID);
+                // [revision 28] a problem icon changes the tested box: a building remembered hidden without it is checked again
+                bool conIcona = __instance.m_problems.IsNotNone;   // read once (the simulation thread can change it)
+                if (conIcona) chiaveUltima = 3;
                 if (VisibileDaPoco(slot, CAT_EDIFICI)) { Fine(t0, CAT_EDIFICI); return true; }
                 if (NascostoFermo(slot, CAT_EDIFICI)) { Fine(t0, CAT_EDIFICI); return false; }
                 if ((object)info == null || (object)info.m_generatedInfo == null) { Fine(t0, CAT_EDIFICI); return true; }
@@ -4639,7 +4923,7 @@ namespace MoreFPS
                 // problem icon: the game draws it above the roof (and enlarges it from far away): the box is extended
                 // upward, so the icon disappears only if it is covered too
                 Vector3 mxB = l.mx;
-                if (__instance.m_problems.IsNotNone) mxB.y += 8f + 0.02f * Mathf.Sqrt(dx * dx + dz * dz);
+                if (conIcona) mxB.y += 8f + 0.02f * Mathf.Sqrt(dx * dx + dz * dz);
                 // [revision 6] sine and cosine from the table (once for the two volumes) and cell before the corners:
                 // the rectangle of the two volumes is computed without writing their 8 corners (RiquadroOBB: same numbers)
                 // Even before that, for each volume, the cylinder test (vertical axis on the building position).
@@ -5133,12 +5417,6 @@ namespace MoreFPS
             return b;
         }
 
-        public static Bounds ScatolaVera(Bounds b, NetInfo info, int infoIdx)
-        {
-            float s;
-            return ScatolaVera(b, info, infoIdx, out s);
-        }
-
         // ================= segments as boxes ORIENTED along the road (not aligned with the map axes).
         // The game draws the segment between two Bezier curves: left edge (start-left -> end-right) and right
         // edge (start-right -> end-left), from the 4 corners of CalculateCorner. Every point of the road is a
@@ -5441,6 +5719,8 @@ namespace MoreFPS
                 // [revision 4] as for nodes: if neither the network nor its props are in a layer drawn one by one
                 // in this square, the game exits immediately without drawing anything: no check to do
                 if ((object)ni != null && (layerMask & (ni.m_netLayers | ni.m_propLayers)) == 0) return true;
+                // [revision 28] problem icon: the game draws it inside RenderInstance, so a segment with an icon is never skipped
+                if (buf[segmentID].m_problems.IsNotNone) return true;
                 if (RetePiccola(cameraInfo, false, segmentID, buf[segmentID].m_bounds, ni, buf[segmentID].m_infoIndex)) return false;
                 if (!Attiva) return true;
                 Bounds b0 = buf[segmentID].m_bounds;
@@ -6162,6 +6442,7 @@ namespace MoreFPS
                     if ((fl & NetNode.Flags.Bend) != NetNode.Flags.None) { if (ni.m_segments == null || ni.m_segments.Length == 0) return true; }
                     else if (ni.m_nodes == null || ni.m_nodes.Length == 0) return true;
                 }
+                if (buf[nodeID].m_problems.IsNotNone) return true;   // [revision 28] problem icon drawn inside RenderInstance
                 if (RetePiccola(cameraInfo, true, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex)) return false;
                 if (!Attiva) return true;
                 return !Rete(CAT_NODI, 3, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex);
@@ -6365,8 +6646,6 @@ namespace MoreFPS
         static int omVerTerreno;
         static Building[] omEdifici; static NetSegment[] omSegmenti; static NetNode[] omNodi; static VehicleParked[] omParcheggiati;
         public static long[] ombreTolteCat = new long[NCAT];
-        // test outside the game: terrain = plane a + b*x + c*z (null = real terrain)
-        static float[] omTerrenoProva;
         // hysteresis: key of the object whose shadow was removed last time (direct table)
         static uint[] omPrima = new uint[1 << 16];
         // terrain height under still objects (direct table: key, point, terrain version)
@@ -6464,7 +6743,6 @@ namespace MoreFPS
 
         static float Terreno(float x, float z)
         {
-            if (omTerrenoProva != null) return omTerrenoProva[0] + omTerrenoProva[1] * x + omTerrenoProva[2] * z;
             return TerrainManager.instance.SampleRawHeightSmooth(new Vector3(x, 0f, z));
         }
 
@@ -6821,6 +7099,10 @@ namespace MoreFPS
                 for (int j = cj0; j <= cj1; j++) for (int i = ci0; i <= ci1; i++) { celleTot++; if (float.IsNaN(terrMin[j * TG + i])) esc++; }
                 terr += string.Format(", {0:0}% cells excluded", celleTot > 0 ? 100.0 * esc / celleTot : 0.0);
                 terr += string.Format(", fine cells {0} near the camera", fineDisegnate);   // [revision 18]
+                // [revision 28] state of the finer rule along roads
+                int ra = rigaAffina;
+                terr += retiLunghe ? ", finer rule along roads OFF (a terrain-cutting segment has a box wider than 320 m)"
+                    : ra < TG ? string.Format(", refining along roads {0:0}%", 100.0 * ra / TG) : ", finer rule along roads on";
             }
             s += string.Format("\nShortcuts per frame:\n   outside the view (with shadow)  {0:0}\n   remembered hidden (camera still)  {3:0}\n   quick test  {4:0} of {5:0}\n   64 m cells  {1:0} checked, {2:0} objects hidden by their cell", fuoriVista / fotogrammi, celleProvate / fotogrammi, celleUsate / fotogrammi, nascostiRicordati / fotogrammi, cilindriUsati / fotogrammi, cilindriProvati / fotogrammi);
             {
@@ -6850,7 +7132,7 @@ namespace MoreFPS
             buffersRiusati = 0; buffersCalcolati = 0;
             Testo = s;
             if (registra) Registra(fotogrammi, msRaster, msTest, msAttesa, tot);
-            // list of the non-hidden objects of a frame, every 10 s (only with diagnostics): visibili_v68.csv
+            // list of the non-hidden objects of a frame, every 10 s (only with diagnostics): not_hidden_objects.csv
             try
             {
                 if (elenco != null && frameCorrente > frameElenco)

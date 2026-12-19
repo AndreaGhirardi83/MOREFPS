@@ -137,6 +137,7 @@ namespace MoreFPS
 
         public static void Distruggi()
         {
+            if (sporco) { try { Settings.Salva(); } catch (Exception) { } sporco = false; }   // [revision 28] change made less than 1 s before leaving
             RilasciaUui();
             try { if (scudo != null) UnityEngine.Object.Destroy(scudo.gameObject); } catch (Exception) { }
             scudo = null;
@@ -241,7 +242,7 @@ namespace MoreFPS
             bool stat = Settings.Statistiche;
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(Settings.Attivo ? (Occlusion.CullInPausa ? "Culling: ON (paused here)" : "Culling: ON") : "Culling: off", stPulsante)) { Settings.Attivo = !Settings.Attivo; Segna(); }
+            if (GUILayout.Button(Settings.ProvaAB ? (Settings.AttivoPrimaProva ? "Culling after test: ON" : "Culling after test: off") : Settings.Attivo ? (Occlusion.CullInPausa ? "Culling: ON (paused here)" : "Culling: ON") : "Culling: off", stPulsante)) { if (Settings.ProvaAB) Settings.AttivoPrimaProva = !Settings.AttivoPrimaProva; else Settings.Attivo = !Settings.Attivo; Segna(); }   // [revision 28] during the A/B test: the value restored at the end
             if (GUILayout.Button(Occlusion.Attiva ? (Occlusion.InPausa ? "Occlusion: on (paused here)" : "Occlusion: on") : "Occlusion: off", stPulsante))
             {
                 if (Occlusion.Attiva) Occlusion.Ferma(); else Occlusion.Avvia();
