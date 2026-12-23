@@ -22,6 +22,7 @@ namespace MoreFPS
         public static string StatoImt = "";
         public static string StatoOmbre = "";
         public static string StatoCorsie = "";
+        public static string StatoInquadratura = "";   // [revision 30]
 
         public static string HarmonyUsato = "not found";
 
@@ -135,7 +136,7 @@ namespace MoreFPS
 
         public static void Applica()
         {
-            Agganciati = 0; Errore = ""; StatoImt = ""; StatoOmbre = ""; StatoCorsie = "";
+            Agganciati = 0; Errore = ""; StatoImt = ""; StatoOmbre = ""; StatoCorsie = ""; StatoInquadratura = "";
             Cull.AzzeraCache();
             Occlusion.AgganciaTelecamere(true);   // [revision 8] draw time of the main camera
             // [revision 25] Harmony check through CitiesHarmony.API (the Workshop mod "Harmony" installed and enabled);
@@ -234,6 +235,31 @@ namespace MoreFPS
                 }
                 catch (Exception) { }
 
+                // [revision 29] distant buildings already in the block of their square: LOD model not drawn twice
+                // (all four methods or nothing)
+                Doppi.Pronto = false;
+                Doppi.Stato = "";
+                try
+                {
+                    MethodInfo eb = typeof(BuildingManager).GetMethod("EndRenderingImpl", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                    MethodInfo bi = typeof(Building).GetMethod("RenderInstance", BindingFlags.Public | BindingFlags.Instance, null,
+                        new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(int) }, null);
+                    MethodInfo rm = typeof(BuildingAI).GetMethod("RenderMesh", BindingFlags.Public | BindingFlags.Static, null,
+                        new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(Building).MakeByRefType(), typeof(BuildingInfo), typeof(RenderManager.Instance).MakeByRefType() }, null);
+                    MethodInfo rs = typeof(BuildingAI).GetMethod("RenderMesh", BindingFlags.Public | BindingFlags.Static, null,
+                        new Type[] { typeof(RenderManager.CameraInfo), typeof(Building).MakeByRefType(), typeof(BuildingInfo), typeof(BuildingInfoBase), typeof(Matrix4x4), typeof(RenderManager.Instance).MakeByRefType(), typeof(bool) }, null);
+                    if (eb == null || bi == null || rm == null || rs == null) Doppi.Stato = "off: game method not found";
+                    else
+                    {
+                        Aggancia(rm, HM(M(typeof(Doppi), "PrefixModello"), 10000), null);
+                        Aggancia(rs, HM(M(typeof(Doppi), "PrefixSottomodello"), 10000), null);
+                        AgganciaConFinale(bi, HM(M(typeof(Doppi), "PrefixEdificio"), 20000), HM(M(typeof(Doppi), "FinaleEdificio"), -20000));
+                        AgganciaConFinale(eb, HM(M(typeof(Doppi), "PrefixGestore"), 20000), HM(M(typeof(Doppi), "FinaleGestore"), -20000));
+                        Doppi.Pronto = true;
+                    }
+                }
+                catch (Exception e) { Doppi.Pronto = false; Doppi.Stato = "off: " + Msg(e); }
+
                 // occlusion: the calculation starts as soon as the game sets the camera of the frame
                 try
                 {
@@ -241,6 +267,29 @@ namespace MoreFPS
                     if (uc != null) Aggancia(uc, null, HM(M(typeof(Occlusion), "PostfixCamera"), -10000));
                 }
                 catch (Exception) { }
+
+                // [revision 30] faster "inside the view" test: the two CameraInfo.Intersect methods get a quick answer at
+                // their start (Inquadratura.Transpiler, the game's code kept whole after it), the data are prepared after the
+                // camera is set, last of all postfixes (after PostfixCamera and after the other mods); first of all prefixes, the
+                // quick answer is switched off while the camera data change
+                try
+                {
+                    Inquadratura.Pronta = null;
+                    Type ci = typeof(RenderManager.CameraInfo);
+                    BindingFlags bf = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                    MethodInfo ib = ci.GetMethod("Intersect", bf, null, new Type[] { typeof(Bounds) }, null);
+                    MethodInfo isf = ci.GetMethod("Intersect", bf, null, new Type[] { typeof(Vector3), typeof(float) }, null);
+                    MethodInfo uc = typeof(RenderManager).GetMethod("UpdateCameraInfo", bf, null, Type.EmptyTypes, null);
+                    if (ib == null || isf == null || uc == null) StatoInquadratura = "view test: off: game method not found";
+                    else
+                    {
+                        Istanza.Valore.Patch(ib, transpiler: HM(M(typeof(Inquadratura), "Transpiler"), 0)); Agganciati++;
+                        Istanza.Valore.Patch(isf, transpiler: HM(M(typeof(Inquadratura), "Transpiler"), 0)); Agganciati++;
+                        Aggancia(uc, HM(M(typeof(Occlusion), "PrefixInquadratura"), 20000), HM(M(typeof(Occlusion), "PostfixInquadratura"), -20000));
+                        StatoInquadratura = "view test ok";
+                    }
+                }
+                catch (Exception e) { Inquadratura.Pronta = null; StatoInquadratura = "view test: off: " + Msg(e); }
 
                 // occlusion: roads, intersections, vehicles, parked cars, citizens, trees
                 try
@@ -461,6 +510,8 @@ namespace MoreFPS
         public static void Rimuovi()
         {
             Occlusion.AgganciaTelecamere(false);
+            Doppi.Pronto = false;   // [revision 29]
+            Inquadratura.Pronta = null;   // [revision 30] the original Intersect code from now on, also before the patches go
             if (!harmonyCreato) return;
             try { Smonta(); }
             catch (Exception) { }

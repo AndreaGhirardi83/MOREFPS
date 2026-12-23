@@ -8,6 +8,8 @@
 //    The buffer is therefore computed with the EXACT camera of the frame: it works even while the camera moves.
 // 3) For every object its volume is projected (with props, street lights, shadow and night lights) and it is checked whether it is entirely
 //    behind the occluders. If so, it is not drawn (or only its shadow is drawn).
+//    [revision 29c] The shadow goes down along the light to the real terrain (embankments, river banks, steep slopes), not only
+//    to the bottom of the object: see OmbraSuolo.cs and BaseSuolo.
 //
 // OCCLUDERS
 // - Buildings: boxes derived from the real shape of the model (interior voxels by visibility, see OccCore.cs), computed
@@ -310,7 +312,6 @@ namespace MoreFPS
         static long InizioCampione() { fuoriInizio = tFuoriCampione; return Stopwatch.GetTimestamp(); }
         static void Fine(long t0, int cat)
         {
-            tpAttiva = false;   // [revision 11] end of the object test
             if (t0 == 0) return;
             long grezzo = Stopwatch.GetTimestamp() - t0 - (tFuoriCampione - fuoriInizio);
             long d = (long)Math.Round((grezzo - TickOrologio()) * 16.0);
@@ -328,7 +329,25 @@ namespace MoreFPS
         static int chiamateF, fFuori, fSaltatiIn, fVeri;
         static bool dentroGestore;
         static float cDisegno = -1f;   // average cost (ticks) of the game for one drawn object
-        public static void PrefixGestore(out long __state) { __state = Stopwatch.GetTimestamp(); dentroGestore = true; }
+        public static void PrefixGestore(out long __state)
+        {
+            // [revision 30] camera data changed by another mod after the game: the quick view test prepares them again
+            // (before the clock reading: not part of the measured manager time)
+            try { Inquadratura.Controlla(RenderManager.instance.CurrentCameraInfo); }
+            catch (Exception) { Inquadratura.Pronta = null; }
+            __state = Stopwatch.GetTimestamp(); dentroGestore = true;
+        }
+
+        // [revision 30] before RenderManager.UpdateCameraInfo, first of all prefixes: while the game changes the camera data
+        // (and until PostfixInquadratura prepares them again, also if the game method throws) the original code runs
+        public static void PrefixInquadratura() { Inquadratura.Pronta = null; }
+
+        // [revision 30] after RenderManager.UpdateCameraInfo, last of all postfixes: data of the quick view test
+        public static void PostfixInquadratura()
+        {
+            try { Inquadratura.Prepara(RenderManager.instance.CurrentCameraInfo); }
+            catch (Exception) { Inquadratura.Pronta = null; }
+        }
         public static void PostfixGestore(long __state) { tGestF += Stopwatch.GetTimestamp() - __state; dentroGestore = false; }
 
         // ---- [revision 8] Unity time to draw the main camera (culling, submitting draws, shadows):
@@ -540,6 +559,7 @@ namespace MoreFPS
             stratiSolidi = null;
             terrPronto = false; terrRiga = 0;
             RifaiTerreno();
+            AzzeraSuolo();   // [revision 29c]
             for (int i = 0; i < terrMin4.Length; i++) terrMin4[i] = float.NaN;   // distant terrain: nothing until it is computed
             analizzati = 0; illeggibili = 0; senzaLod = 0; daMemoria = 0; nonOstacoli = 0;
             fileEsclusi = null; motiviPiatti.Clear();
@@ -1199,6 +1219,12 @@ namespace MoreFPS
         }
 
         static void ParametriLuce()
+        {
+            LeggiLuce();
+            AggiornaSuolo();   // [revision 29c]
+        }
+
+        static void LeggiLuce()
         {
             ombreAttive = false;
             ombreIgnote = false;
@@ -2123,6 +2149,7 @@ namespace MoreFPS
                 float prima = terrMin[k];
                 bool cambiata = !(prima == q || (float.IsNaN(prima) && float.IsNaN(q)));
                 terrMin[k] = q;
+                if (cambiata && !(q >= prima)) SegnaAbbasso(i, j, i, j);   // [revision 29c] lower, or excluded / included
                 // [revision 18] sub-cells in the same step: excluded (NaN) if the parent is excluded
                 bool fineGiu = false;
                 bool senza = sub == null || float.IsNaN(q);
@@ -2139,12 +2166,22 @@ namespace MoreFPS
                 if (cambiata)
                 {
                     Interlocked.Increment(ref terrenoScritture);
-                    if (fineGiu) SegnaGruppoCambiato((j / 6) * NG + i / 6);   // [revision 18] sub-cell lowered or excluded
+                    if (fineGiu) SegnaGruppiIntorno(i, j);   // [revision 18] sub-cell lowered or excluded
                     // [fable] occluder lowered or excluded by the terrain thread (cut discovered by the periodic check):
                     // what it covered may have been uncovered, and no notification from the game arrives AFTER this write
-                    if (!float.IsNaN(prima) && !(q >= prima)) SegnaGruppoCambiato((j / 6) * NG + i / 6);
+                    if (!float.IsNaN(prima) && !(q >= prima)) SegnaGruppiIntorno(i, j);
                 }
             }
+        }
+
+        // [revision 29c] a terrain cell went lower (or stopped counting): besides what it covered, the shadows that can land
+        // on it come from up to OMBRA_MAX away, so the neighbouring 384 m squares are tested again too
+        static void SegnaGruppiIntorno(int i, int j)
+        {
+            int gi = i / 6, gj = j / 6;
+            for (int b = Math.Max(0, gj - 1); b <= Math.Min(NG - 1, gj + 1); b++)
+                for (int a = Math.Max(0, gi - 1); a <= Math.Min(NG - 1, gi + 1); a++)
+                    SegnaGruppoCambiato(b * NG + a);
         }
 
         // networks or buildings that "cut" the terrain (underpasses, trenches, clipping assets): there the terrain is not solid
@@ -2196,6 +2233,7 @@ namespace MoreFPS
                         {
                             Bounds b = seg[s].m_bounds;
                             if (b.max.x >= x0 && b.min.x <= x1 && b.max.z >= z0 && b.min.z <= z1 && b.min.y < padre) padre = b.min.y;
+                            AbbassaFondo(b.min.y);   // [revision 29c] see FondoSuolo
                         }
                         s = seg[s].m_nextGridSegment;
                     }
@@ -2407,6 +2445,7 @@ namespace MoreFPS
                         }
                         if (!cellaInCoda[k]) { cellaInCoda[k] = true; celleSporche.Enqueue(k); }
                     }
+                if (urgente) SegnaAbbasso(i0, j0, i1, j1);   // [revision 29c] excluded: the reserve grid answers there
             }
         }
 
@@ -3591,7 +3630,13 @@ namespace MoreFPS
             ombraTroncata = false;
             float baseY = float.MaxValue;
             for (int v = 0; v < 8; v++) if (pts[v * 3 + 1] < baseY) baseY = pts[v * 3 + 1];
-            if (!float.IsNaN(baseFissa) && baseFissa < baseY) baseY = baseFissa;
+            if (!float.IsNaN(baseFissa) && baseFissa < baseY)
+            {
+                // [revision 29c] base unknown (-infinity): the shadow counts as truncated (the object is drawn, at least its
+                // shadow); a finite base far down keeps the points finite
+                if (baseFissa > float.NegativeInfinity) baseY = baseFissa;
+                else { baseY -= OMBRA_MAX * 10f; ombraTroncata = true; }
+            }
             float lung = Mathf.Sqrt(ombraX * ombraX + ombraZ * ombraZ);
             for (int v = 0; v < 8; v++)
             {
@@ -3680,6 +3725,22 @@ namespace MoreFPS
         // 0 = visible; 1 = hidden with its shadow; 2 = body hidden but the shadow could be visible
         static int Valuta(bool ombra, float cx, float cy, float cz, float raggio) { return Valuta(ombra, cx, cy, cz, raggio, float.NaN); }
 
+        // [revision 29c] the shadow falls down to the real terrain (BaseSuolo) from the box of the 8 corners in pts (also the
+        // box of a cell or an area); with ombreAttive only, when the shadow decides
+        static float BaseValuta(float baseOmbra)
+        {
+            float bx0 = float.MaxValue, bz0 = float.MaxValue, bx1 = float.MinValue, bz1 = float.MinValue, yb = float.MaxValue, ya = float.MinValue;
+            for (int v = 0; v < 24; v += 3)
+            {
+                float x = pts[v], y = pts[v + 1], z = pts[v + 2];
+                if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+                if (y < yb) yb = y; if (y > ya) ya = y;
+                if (z < bz0) bz0 = z; if (z > bz1) bz1 = z;
+            }
+            float bs = BaseSuolo(bx0, bz0, bx1, bz1, yb, ya);
+            return float.IsNaN(baseOmbra) || bs < baseOmbra ? bs : baseOmbra;
+        }
+
         // all of the first n points outside the same plane of the view pyramid (left, right, above, below, behind).
         // Test on the planes in homogeneous coordinates: it also works for points behind the camera. Pyramid widened by 3%.
         static bool FuoriVista(int n)
@@ -3761,6 +3822,7 @@ namespace MoreFPS
             float dx = cx - camL.x, dy = cy - camL.y, dz = cz - camL.z;
             float dist = Mathf.Sqrt(dx * dx + dy * dy + dz * dz) - raggio;
             if (ombreIgnote) { if (dist > distOmbre) { fuoriVista++; return 1; } motivo = MV_FUORI_OMBRA; return 0; }
+            baseOmbra = BaseValuta(baseOmbra);   // [revision 29c]
             float ymin = float.MaxValue, ymax = float.MinValue;
             for (int v = 0; v < 8; v++) { float y = pts[v * 3 + 1]; if (y < ymin) ymin = y; if (y > ymax) ymax = y; }
             if (!float.IsNaN(baseOmbra) && baseOmbra < ymin) ymin = baseOmbra;
@@ -3790,7 +3852,9 @@ namespace MoreFPS
         static long celleUsate, celleProvate;
 
 
-        static int ProvaCella(float baseOmbra)
+        // [revision 29c] containment of the object's own box: the shadow base of the cell comes from the march from the top of
+        // the cell box (BaseSuolo in Valuta), valid for every point inside it, so the object's shadow lies in the cell's volume
+        static int ProvaCella()
         {
             float x0 = float.MaxValue, y0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue, z1 = float.MinValue;
             for (int v = 0; v < 8; v++)
@@ -3800,7 +3864,6 @@ namespace MoreFPS
                 if (y < y0) y0 = y; if (y > y1) y1 = y;
                 if (z < z0) z0 = z; if (z > z1) z1 = z;
             }
-            if (!float.IsNaN(baseOmbra) && baseOmbra < y0) y0 = baseOmbra;
             return CellaRiquadro(x0, y0, z0, x1, y1, z1);
         }
 
@@ -3815,7 +3878,6 @@ namespace MoreFPS
         static bool CellaNasconde(float x0, float y0, float z0, float x1, float y1, float z1, float cx, float cy, float cz, float raggio)
         {
             if (inCella || !Settings.OccCategoria[CAT_AREE]) return false;
-            if (tpAttiva && !float.IsNaN(BaseTp(y0, y1))) return false;   // [revision 11] raised: the full check decides
             vcx = cx; vcy = cy; vcz = cz; vrag = raggio;   // as at the beginning of Valuta
             ultimoFuori = false;
             if (CellaRiquadro(x0, y0, z0, x1, y1, z1) == 1) return true;
@@ -3859,21 +3921,7 @@ namespace MoreFPS
         static bool normeVp;
         static float normaX, normaY, normaW, normaDx, normaSx, normaSu, normaGiu, luceX, luceZ, luceLung;
 
-        // [revision 11] OBJECTS RAISED ABOVE THE GROUND (Procedural Objects, large props moved up: canopies, decks,
-        // roofs, signs). The shadow of an object was searched only down to ITS base: for a suspended object it instead falls lower,
-        // down to the terrain, and farther away. Outside the view (or covered) the object was removed together with
-        // a shadow that actually entered the image. Now, for POs and large props, the terrain under the anchor point is read (only when needed, once
-        // per object): if the object is more than 0.5 m above it, the shadow reaches down to the
-        // terrain (minus the margin for slopes, like the small-shadow rule) and the fast tests (cylinder, cell),
-        // which do not know about that descent, do not decide: the full check decides with the shadow down to the ground.
-        // The state holds until Fine of the test; if it stayed on by mistake it would only make the next test more conservative.
-        static bool tpAttiva, tpLetto;
-        static float tpX, tpZ, tpR, tpT;
-        const int TP_N = 16384;
-        static readonly int[] tpCx = new int[TP_N], tpCz = new int[TP_N], tpCf = InitTpCf();
-        static readonly float[] tpCh = new float[TP_N];
-        static int[] InitTpCf() { int[] a = new int[TP_N]; for (int i = 0; i < TP_N; i++) a[i] = int.MinValue / 2; return a; }
-        // [revision 12] THE TERRAIN MEMORIES (tpC*, tdC*, toX...) ARE EMPTIED WHEN THE TERRAIN CHANGES. Before they lasted
+        // [revision 12] THE TERRAIN MEMORIES (tdC*, toX...) ARE EMPTIED WHEN THE TERRAIN CHANGES. Before they lasted
         // 256-383 frames whatever happened: after a terrain modification (by hand, a road, a building that
         // flattens) the objects of the area are retested immediately (AreaModificata stamps), but with the OLD heights, and with a
         // still camera the "hidden" result computed on the old box stayed remembered (NascostoFermo) until the
@@ -3887,59 +3935,571 @@ namespace MoreFPS
             if (v == terrMemVer) return;
             terrMemVer = v;
             int vecchio = int.MinValue / 2;
-            for (int i = 0; i < TP_N; i++) tpCf[i] = vecchio;
             for (int i = 0; i < TD_N; i++) tdCf[i] = vecchio;
             for (int i = 0; i < TO_N; i++) toF[i] = vecchio;
         }
-        static void ImpostaBaseTp(int cat, bool ombra, float x, float z, float r)
+
+        // [revision 29c] THE SHADOW FALLS DOWN TO THE REAL TERRAIN, for every object tested with its shadow. Replaces the
+        // rule of revision 11 (Procedural Objects and large props only: terrain under the anchor point minus a 15% slope;
+        // every other object: the bottom of its own box), too short on embankments, river banks and steep slopes. The base
+        // is computed by OmbraSuolo.Base (see OmbraSuolo.cs for the proof) on a lower bound of the terrain:
+        //  - the terrain occluder cells when they are ready (16 m sub-cells, 64 m cells, 256 m blocks): minimum of the
+        //    drawn terrain minus 1 m, below the networks that cut the terrain; excluded (NaN) where a building cuts it or the
+        //    game has just modified it. They must already be at or below the real surface, or the occluder itself would hide
+        //    visible objects;
+        //  - elsewhere (occluder off or not ready yet, excluded cells) a reserve grid of its own, computed here on request
+        //    (at most 1 ms per frame) with the same samples as the occluder (detail, raw and final heights on the 4 m
+        //    grid), the whole 64 m cell below every network that cuts the terrain and touches it (rule of revision 25) and
+        //    below the bottom of the model of every building that cuts it, refreshed every second around the camera. A cell
+        //    not computed yet counts as unknown: the base is then FondoSuolo (the shadow is truncated, the object is not hidden unless it is
+        //    beyond the shadow distance) and the result is not kept.
+        //  - the 16 m cells only where the game draws the terrain every 16 m (rFineSuolo), 64 m cells elsewhere; beyond the
+        //    map edge there is nothing to land on.
+        // The result of each box is kept (BaseSuolo) until the terrain or the grids change or the light leaves the
+        // tolerance of the light it was computed for (OmbraSuolo.Tolleranza: the march is valid for every light within it,
+        // so a sun moved by the day/night cycle does not recompute everything at every frame): with a still camera and a
+        // fixed sun no terrain is read again.
+        static float[] suoloFine = new float[FG * FG];   // reserve grid: 16 m cells
+        static float[] suolo64 = new float[TG * TG];     // reserve grid: 64 m cells (minimum of their 16 sub-cells)
+        static int[] suoloGen = new int[TG * TG];        // genCella of the 64 m cell when it was computed
+        static bool[] suoloOk = new bool[TG * TG];
+        static bool occSuolo;                            // terrain occluder cells usable in this frame
+        static int verSuolo = 1;                         // version of the kept results
+        static bool svOcc, suoloCambiato;
+        static int svQuote = int.MinValue, svScritture = int.MinValue;
+        static float refOx = float.NaN, refOz = float.NaN, refRho;   // light of the kept results and its tolerance
+        static int frameRiserva = -1;
+        static long ticksRiserva;
+        static bool suoloIncompleto;                     // the march met a cell not computed yet (budget): result not kept
+        static float rFineSuolo, fineCx, fineCz, oraSuolo;         // square around the camera where the game draws the terrain every 16 m
+        // [revision 29c] lowest height any surface can have where the terrain is unknown: the terrain heights of the game are
+        // 0..1024 m, water is higher, only the networks and buildings that cut the terrain go below it. FondoSuolo = the lower
+        // of -200 m and 10 m below the lowest model of a network or building that cuts the terrain (whole city scanned once
+        // after loading, then every one met by the occluder and the reserve grid). A sound base for every shadow, used for
+        // "unknown" instead of -infinity, so that the shadow distance still counts
+        const float FONDO_SUOLO = -200f;
+        static float fondoTagli;             // lowest bottom seen (written also by the terrain thread: only ever lowered)
+        static float fondoUsato = FONDO_SUOLO;
+        static bool fondoScansionato;
+        static float FondoSuolo() { return fondoUsato; }
+
+        // lowers fondoTagli to y (finite values only: an unreadable object leaves its own cell unknown, not the whole city);
+        // main and terrain thread: compare-and-swap, a lower value is never lost
+        static void AbbassaFondo(float y)
         {
-            tpAttiva = ombra && (cat == CAT_PO || (cat == CAT_PROP && r >= 1.5f));
-            if (!tpAttiva) return;
-            tpX = x; tpZ = z; tpR = r; tpLetto = false;
-        }
-        // height on which the shadow can fall if the object (heights yBasso..yAlto) is raised above the ground; NaN if it is not
-        static float BaseTp(float yBasso, float yAlto)
-        {
-            if (!tpAttiva || !(ombreAttive || ombreIgnote)) return float.NaN;
-            if (!tpLetto)
+            if (!Finito(y)) return;
+            float v = fondoTagli;
+            while (y < v)
             {
-                tpLetto = true;
-                // [revision 11c] small terrain memory (point quantized to 0.5 m, valid 300 frames): still objects
-                // always reread the same points, with a moving camera every frame
-                int qx = (int)Math.Floor(tpX * 2f), qz = (int)Math.Floor(tpZ * 2f);
-                int ix = (qx * 73856093 ^ qz * 19349663) & (TP_N - 1);
-                // [revision 13] frame from the camera hook (no Unity call per object). Used
-                // only for the age of the entries: for POs tested in Update it is that of the previous frame, i.e. the entry
-                // expires one frame later (out of 300); the content of the entries does not change
-                int fc = FotogrammaRender();
-                TerrenoMemorieValide();   // [revision 12]
-                if (tpCx[ix] == qx && tpCz[ix] == qz && fc - tpCf[ix] < 300 && fc >= tpCf[ix]) tpT = tpCh[ix];
-                else
+                float w = Interlocked.CompareExchange(ref fondoTagli, y, v);
+                if (w == v) return;
+                v = w;
+            }
+        }
+        const int CS_N = 131072;                         // kept results (24 bytes each, 3 MB)
+        static readonly ulong[] csK1 = new ulong[CS_N];  // key: the 2 m grid indices x0, z0, x1, z1 (16 bits each)
+        static readonly uint[] csK2 = new uint[CS_N];    // yb, yt
+        static readonly float[] csB = new float[CS_N];
+        static readonly int[] csV = new int[CS_N];
+
+        // [revision 29c, step 2] wide base of the quick cylinder test (OmbraSuolo.LARGA_R): per 64 m cell, the lowest terrain
+        // lower bound within LARGA_CELLE cells. Kept until a cell within that distance goes lower (abbassoT, stamped from the
+        // counter contaAbbassi AFTER the new value is written) or the source changes (epocaLarga); never the light.
+        static readonly float[] larga = new float[TG * TG];
+        static readonly int[] largaG = new int[TG * TG];      // contaAbbassi read BEFORE the values were read
+        static readonly int[] largaEp = new int[TG * TG];
+        static readonly int[] abbassoT = new int[TG * TG];
+        static int contaAbbassi, epocaLarga = 1;
+        static bool svOccLarga;
+
+        // once per frame, after ParametriLuce
+        static void AggiornaSuolo()
+        {
+            bool occ = Settings.TerrenoOstacolo && terrPronto;
+            int q = Interlocked.CompareExchange(ref versioneQuote, 0, 0);
+            int w = Thread.VolatileRead(ref terrenoScritture);
+            oraSuolo = Time.realtimeSinceStartup;
+            int fr = FotogrammaRender();
+            if (fr != frameGiro) { frameGiro = fr; GiroRiserva(); }   // before the version check below; once per frame
+            if (!fondoScansionato) ScansionaFondo();
+            float fondo = Math.Min(FONDO_SUOLO, Thread.VolatileRead(ref fondoTagli) - 10f);
+            if (float.IsNaN(fondo)) fondo = FONDO_SUOLO;
+            if (fondo < fondoUsato)
+            {
+                // lower floor: the kept results and the remembered hidden objects that used the old one are redone (rare)
+                fondoUsato = fondo; suoloCambiato = true;
+                versioneVista++; if (versioneVista == 0) versioneVista = 1;
+            }
+            bool luce = false;
+            if (ombreAttive)
+            {
+                float dx = ombraX - refOx, dz = ombraZ - refOz;
+                if (!(dx * dx + dz * dz <= refRho * refRho)) { refOx = ombraX; refOz = ombraZ; refRho = OmbraSuolo.Tolleranza(ombraX, ombraZ); luce = true; }
+            }
+            if (occ != svOcc || q != svQuote || w != svScritture || luce || suoloCambiato)
+            {
+                verSuolo++;
+                if (verSuolo == 0) verSuolo = 1;
+                svOcc = occ; svQuote = q; svScritture = w;
+                suoloCambiato = false;
+            }
+            if (occ != svOccLarga) { svOccLarga = occ; epocaLarga++; if (epocaLarga == 0) epocaLarga = 1; }   // other source
+            occSuolo = occ;
+            // [revision 29c] the 16 m cells bound the drawn terrain only where the game draws it with vertices every 16 m (the
+            // same radius as the fine occluder level, see AvviaLavoro, 64 m more margin); elsewhere 64 m cells, which the 32 m
+            // vertices of the far tiles never cross
+            rFineSuolo = 0f;
+            float dyF = Mathf.Max(0f, Mathf.Abs(camL.y - 512f) - 512f);
+            float r2F = 960f * 960f * Mathf.Min(RenderManager.LevelOfDetailFactor2, 4f) - dyF * dyF;
+            if (r2F > 0f) rFineSuolo = Mathf.Max(0f, (Mathf.Sqrt(r2F) - 240f) * 0.7071f);   // margin also for a fast camera
+            fineCx = camL.x; fineCz = camL.z;
+        }
+
+        // [revision 29c] like the occluder's check around the camera (AggiornaTerreno): every second the reserve cells already
+        // computed within 320 m of the camera are computed again (new networks or buildings that cut the terrain do not
+        // always notify), at most 0.5 ms per frame; a cell that went lower redoes the kept results and the tests around it
+        static float prossimoGiroRiserva;
+        static int giroRiserva = -1, frameGiro = -1;
+        static void GiroRiserva()
+        {
+            if (giroRiserva < 0)
+            {
+                if (oraSuolo < prossimoGiroRiserva) return;
+                prossimoGiroRiserva = oraSuolo + 1f;
+                giroRiserva = 0;
+            }
+            float meta = TG * TCELLA * 0.5f;
+            int ci = (int)((camL.x + meta) / TCELLA), cj = (int)((camL.z + meta) / TCELLA);
+            long t0 = Stopwatch.GetTimestamp(), lim = Stopwatch.Frequency / 2000;
+            try
+            {
+                while (giroRiserva < 121)
                 {
-                    try { tpT = TerrainManager.instance.SampleRawHeightSmooth(new Vector3(tpX, 0f, tpZ)); }
-                    catch (Exception) { tpT = float.NaN; }
-                    tpCx[ix] = qx; tpCz[ix] = qz; tpCf[ix] = fc; tpCh[ix] = tpT;
+                    int i = ci - 5 + giroRiserva % 11, j = cj - 5 + giroRiserva / 11;
+                    giroRiserva++;
+                    if (i < 0 || j < 0 || i >= TG || j >= TG) continue;
+                    int k = j * TG + i;
+                    if (!suoloOk[k] || suoloGen[k] != Thread.VolatileRead(ref genCella[k])) continue;
+                    if (occSuolo && !float.IsNaN(terrMin[k])) continue;   // the occluder cell is used there
+                    if (CalcolaRiserva(i, j, k, suoloGen[k], true)) { suoloCambiato = true; SegnaGruppiIntorno(i, j); SegnaAbbasso(i, j, i, j); }
+                    if (Stopwatch.GetTimestamp() - t0 > lim) return;
+                }
+                giroRiserva = -1;
+            }
+            catch (Exception) { giroRiserva = -1; }
+        }
+
+        // new city: the reserve grid belongs to the previous map
+        static void AzzeraSuolo()
+        {
+            Array.Clear(suoloOk, 0, suoloOk.Length);
+            fondoTagli = 0f; fondoUsato = FONDO_SUOLO; fondoScansionato = false;
+            epocaLarga++; if (epocaLarga == 0) epocaLarga = 1;
+            suoloCambiato = true;
+        }
+
+        // once per city: the lowest bottom of every network and building that cuts the terrain
+        static void ScansionaFondo()
+        {
+            fondoScansionato = true;
+            try
+            {
+                NetSegment[] seg = NetManager.instance.m_segments.m_buffer;
+                for (int s = 1; s < seg.Length; s++)
+                {
+                    if ((seg[s].m_flags & NetSegment.Flags.Created) == 0) continue;
+                    NetInfo ni = seg[s].Info;
+                    if (ni == null || !ni.m_clipTerrain) continue;
+                    float y = seg[s].m_bounds.min.y;
+                    AbbassaFondo(y);
+                }
+                NetNode[] nodi = NetManager.instance.m_nodes.m_buffer;
+                for (int n = 1; n < nodi.Length; n++)
+                {
+                    if ((nodi[n].m_flags & NetNode.Flags.Created) == 0) continue;
+                    NetInfo ni = nodi[n].Info;
+                    if (ni == null || !ni.m_clipTerrain) continue;
+                    float y = Math.Min(nodi[n].m_bounds.min.y, nodi[n].m_position.y + Math.Min(0f, Finito(ni.m_minHeight) ? ni.m_minHeight : 0f));
+                    AbbassaFondo(y);
+                }
+                Building[] bb = BuildingManager.instance.m_buildings.m_buffer;
+                for (int k = 1; k < bb.Length; k++)
+                {
+                    if ((bb[k].m_flags & Building.Flags.Created) == 0) continue;
+                    BuildingInfo bi = bb[k].Info;
+                    if (bi == null || !bi.m_clipTerrain || (object)bi.m_generatedInfo == null) continue;
+                    float y = bb[k].m_position.y + Math.Min(0f, bi.m_generatedInfo.m_min.y);
+                    AbbassaFondo(y);
                 }
             }
-            if (float.IsNaN(tpT) || !(tpT < yBasso - 0.5f)) return float.NaN;
-            float lung = Mathf.Sqrt(ombraX * ombraX + ombraZ * ombraZ);
-            // [revision 11b] on descending terrain the shadow gets longer, and getting longer it descends further: the height difference
-            // is slope x (r + h x len) / (1 - slope x len), like AllungamentoPendio for small shadows (cap 0.8)
-            float k = OM_PENDIO * lung;
-            return tpT - OM_AGG - OM_PENDIO * (tpR + (yAlto - tpT) * lung) / (1f - (k < 0.8f ? k : 0.8f));
+            catch (Exception) { }   // what was read so far counts; the occluder and the reserve grid add the rest
+        }
+
+        struct SuoloGioco : ISuolo
+        {
+            public float MinRett(int liv, float x0, float z0, float x1, float z1) { return MinSuoloRett(liv, x0, z0, x1, z1); }
+        }
+
+        // base of the shadow of the box (footprint x0..x1, z0..z1, heights yb..yt) with the light of the frame; unknown terrain
+        // or a shadow longer than the checked one gives FondoSuolo (AggiungiOmbra then truncates the shadow). Only with ombreAttive.
+        static float BaseSuolo(float x0, float z0, float x1, float z1, float yb, float yt)
+        {
+            // outward to a 2 m grid (a larger box gives a base that is valid for the smaller one): moving vehicles and citizens
+            // and small differences between the quick and the full test meet the same kept result. Integer grid indices
+            // (OmbraSuolo.Giu2 / Su2); out of range or NaN: computed on the box as given, not kept
+            if (!(OmbraSuolo.InGriglia(x0) && OmbraSuolo.InGriglia(z0) && OmbraSuolo.InGriglia(x1) && OmbraSuolo.InGriglia(z1)
+                && OmbraSuolo.InGriglia(yb) && OmbraSuolo.InGriglia(yt)))
+                return BaseSuoloCalcola(x0, z0, x1, z1, yb, yt);
+            const int O = OmbraSuolo.GRIGLIA_OFF;
+            int ix0 = OmbraSuolo.Giu2(x0), iz0 = OmbraSuolo.Giu2(z0), iyb = OmbraSuolo.Giu2(yb);
+            int ix1 = OmbraSuolo.Su2(x1), iz1 = OmbraSuolo.Su2(z1), iyt = OmbraSuolo.Su2(yt);
+            ulong k1;
+            uint k2;
+            int h;
+            unchecked
+            {
+                // each index + O is in 1..32767 (|v| <= 30000): 16 bits, no overlap
+                k1 = (ulong)(ushort)(ix0 + O) | ((ulong)(ushort)(iz0 + O) << 16) | ((ulong)(ushort)(ix1 + O) << 32) | ((ulong)(ushort)(iz1 + O) << 48);
+                k2 = (uint)(ushort)(iyb + O) | ((uint)(ushort)(iyt + O) << 16);
+                ulong m = k1 * 0x9E3779B97F4A7C15UL ^ (ulong)k2 * 0xC2B2AE3D27D4EB4FUL;
+                h = (int)(m >> 47) & (CS_N - 1);
+            }
+            if (csV[h] == verSuolo && csK1[h] == k1 && csK2[h] == k2) return csB[h];
+            float b = BaseSuoloCalcola(ix0 * 2f, iz0 * 2f, ix1 * 2f, iz1 * 2f, iyb * 2f, iyt * 2f);
+            if (suoloIncompleto) return b;   // not kept: retried at the next test
+            csK1[h] = k1; csK2[h] = k2; csB[h] = b; csV[h] = verSuolo;
+            return b;
+        }
+
+        static float BaseSuoloCalcola(float x0, float z0, float x1, float z1, float yb, float yt)
+        {
+            SuoloGioco sg = default(SuoloGioco);
+            suoloIncompleto = false;
+            float b = OmbraSuolo.Base(ref sg, refOx, refOz, refRho, x0, z0, x1, z1, yb, yt);
+            // unknown terrain on the way or shadow longer than OMBRA_MAX: the lowest possible surface (finite, AggiungiOmbra
+            // then truncates the shadow, and beyond the shadow distance the object can still be hidden)
+            if (!(b > float.NegativeInfinity)) b = Math.Min(FondoSuolo(), yb);
+            return b;
+        }
+
+        // [revision 29c, step 2] wide base for an object centred at (cx, cz) with horizontal radius R (see OmbraSuolo.LARGA_R):
+        // one array read when kept; -infinity = not usable (radius too large, outside the map, unknown terrain)
+        static float BaseLarga(float cx, float cz, float R)
+        {
+            if (!(R <= OmbraSuolo.LARGA_R)) return float.NegativeInfinity;
+            float meta = TG * TCELLA * 0.5f;
+            if (!(cx >= -meta && cx < meta && cz >= -meta && cz < meta)) return float.NegativeInfinity;
+            int ci = Math.Min(TG - 1, (int)((cx + meta) / TCELLA)), cj = Math.Min(TG - 1, (int)((cz + meta) / TCELLA));
+            int k = cj * TG + ci;
+            if (largaEp[k] == epocaLarga && Thread.VolatileRead(ref abbassoT[k]) <= largaG[k]) return larga[k];
+            int g0 = Thread.VolatileRead(ref contaAbbassi);
+            const int L = OmbraSuolo.LARGA_CELLE;
+            int i0 = Math.Max(0, ci - L), i1 = Math.Min(TG - 1, ci + L), j0 = Math.Max(0, cj - L), j1 = Math.Min(TG - 1, cj + L);
+            float mn = float.PositiveInfinity;
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    // only values already there: the occluder cell, or a reserve cell computed and still valid (no reserve
+                    // computation here, so the 1 ms budget stays for the exact path, as in step 1; a reserve cell whose
+                    // calculation overlapped a change of the game, suoloOk false, is never used)
+                    int kk = j * TG + i;
+                    float v = float.NaN;
+                    if (occSuolo) v = terrMin[kk];
+                    if (float.IsNaN(v))
+                    {
+                        if (!suoloOk[kk] || suoloGen[kk] != Thread.VolatileRead(ref genCella[kk])) return float.NegativeInfinity;
+                        v = suolo64[kk];
+                    }
+                    if (!(v > float.NegativeInfinity) || !(v < float.MaxValue)) return float.NegativeInfinity;   // unknown: not kept
+                    if (v < mn) mn = v;
+                }
+            larga[k] = mn; largaG[k] = g0; largaEp[k] = epocaLarga;
+            return mn;
+        }
+
+        // [revision 29c, step 2] the lower bound of the 64 m cells i0..i1 x j0..j1 went lower (or changed source): the wide
+        // bases within LARGA_CELLE cells are recomputed. Call AFTER writing the new values. Any thread.
+        static void SegnaAbbasso(int i0, int j0, int i1, int j1)
+        {
+            int g = Interlocked.Increment(ref contaAbbassi);
+            const int L = OmbraSuolo.LARGA_CELLE;
+            int a0 = Math.Max(0, i0 - L), a1 = Math.Min(TG - 1, i1 + L), b0 = Math.Max(0, j0 - L), b1 = Math.Min(TG - 1, j1 + L);
+            for (int b = b0; b <= b1; b++)
+                for (int a = a0; a <= a1; a++)
+                {
+                    int k = b * TG + a;
+                    // only ever raised: a later, lower stamp written by another thread never hides this one
+                    int v = Thread.VolatileRead(ref abbassoT[k]);
+                    while (v < g)
+                    {
+                        int w = Interlocked.CompareExchange(ref abbassoT[k], g, v);
+                        if (w == v) break;
+                        v = w;
+                    }
+                }
+        }
+
+        // lowest possible terrain height in the rectangle, on the cells of level liv; -infinity = unknown or outside the map
+        static float MinSuoloRett(int liv, float x0, float z0, float x1, float z1)
+        {
+            float meta = TG * TCELLA * 0.5f;
+            if (float.IsNaN(x0 + z0 + x1 + z1)) return float.NegativeInfinity;
+            // beyond the map there is nothing a ray can land on, and a straight ray that left the (convex) map never comes
+            // back: only the part inside counts; a rectangle entirely outside has no terrain (+infinity)
+            x0 = Math.Max(x0, -meta); z0 = Math.Max(z0, -meta); x1 = Math.Min(x1, meta - 0.01f); z1 = Math.Min(z1, meta - 0.01f);
+            if (x0 > x1 || z0 > z1) return float.PositiveInfinity;
+            if (liv == 0 && !(x0 >= fineCx - rFineSuolo && x1 <= fineCx + rFineSuolo && z0 >= fineCz - rFineSuolo && z1 <= fineCz + rFineSuolo)) liv = 1;
+            float lato = OmbraSuolo.LatoLivello(liv);
+            int n = liv == 0 ? FG : (liv == 1 ? TG : TG4);
+            int i0 = Math.Min(n - 1, (int)((x0 + meta) / lato)), i1 = Math.Min(n - 1, (int)((x1 + meta) / lato));
+            int j0 = Math.Min(n - 1, (int)((z0 + meta) / lato)), j1 = Math.Min(n - 1, (int)((z1 + meta) / lato));
+            float mn = float.PositiveInfinity;
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    float v = liv == 0 ? SuoloF(i, j) : (liv == 1 ? Suolo64(i, j) : Suolo256(i, j));
+                    if (!(v > float.NegativeInfinity) || !(v < float.MaxValue)) return float.NegativeInfinity;   // NaN, never computed
+                    if (v < mn) mn = v;
+                }
+            return mn;
+        }
+
+        static float SuoloF(int fi, int fj)
+        {
+            int kf = fj * FG + fi;
+            if (occSuolo)
+            {
+                float v = terrFine[kf];
+                if (!float.IsNaN(v)) return v;
+            }
+            return Riserva(fi >> 2, fj >> 2) ? suoloFine[kf] : float.NegativeInfinity;
+        }
+
+        static float Suolo64(int i, int j)
+        {
+            int k = j * TG + i;
+            if (occSuolo)
+            {
+                float v = terrMin[k];
+                if (!float.IsNaN(v)) return v;
+            }
+            return Riserva(i, j) ? suolo64[k] : float.NegativeInfinity;
+        }
+
+        static float Suolo256(int I, int J)
+        {
+            if (occSuolo)
+            {
+                float v = terrMin4[J * TG4 + I];
+                if (!float.IsNaN(v) && v < float.MaxValue) return v;
+            }
+            float mn = float.PositiveInfinity;
+            for (int j = J * 4; j < Math.Min(TG, J * 4 + 4); j++)
+                for (int i = I * 4; i < Math.Min(TG, I * 4 + 4); i++)
+                {
+                    float v = Suolo64(i, j);
+                    if (!(v > float.NegativeInfinity) || !(v < float.MaxValue)) return float.NegativeInfinity;
+                    if (v < mn) mn = v;
+                }
+            return mn;
+        }
+
+        // reserve grid of the 64 m cell (i, j): true if available. Computed on request within 1 ms per frame; recomputed
+        // when the game modifies the cell (genCella); around the camera also every second (GiroRiserva).
+        static bool Riserva(int i, int j)
+        {
+            int k = j * TG + i;
+            int g = Thread.VolatileRead(ref genCella[k]);
+            if (suoloOk[k] && suoloGen[k] == g) return true;
+            int f = FotogrammaRender();
+            if (frameRiserva != f) { frameRiserva = f; ticksRiserva = 0; }
+            if (ticksRiserva > Stopwatch.Frequency / 1000)
+            {
+                suoloIncompleto = true;    // not computed yet: unknown in this frame, the result is not kept
+                return false;
+            }
+            long t0 = Stopwatch.GetTimestamp();
+            bool avevaValori = suoloOk[k];
+            try { if (CalcolaRiserva(i, j, k, g, avevaValori)) SegnaAbbasso(i, j, i, j); }
+            catch (Exception)
+            {
+                // unreadable: unknown for the whole cell
+                for (int n = 0; n < 16; n++) suoloFine[(j * 4 + (n >> 2)) * FG + i * 4 + (n & 3)] = float.NegativeInfinity;
+                suolo64[k] = float.NegativeInfinity;
+                suoloGen[k] = g; suoloOk[k] = true;
+                SegnaAbbasso(i, j, i, j);
+            }
+            long dt = Stopwatch.GetTimestamp() - t0;
+            ticksRiserva += dt;
+            tFuoriCampione += dt;   // like the cell rectangles: not a steady-state cost, outside the timer sample (see Fine)
+            return true;
+        }
+
+        static readonly float[] subRiserva = new float[16];
+
+        // true if confronta and a value went lower than before
+        static bool CalcolaRiserva(int i, int j, int k, int g, bool confronta)
+        {
+            float meta = TG * TCELLA * 0.5f;
+            float x0 = -meta + i * TCELLA, x1 = x0 + TCELLA, z0 = -meta + j * TCELLA, z1 = z0 + TCELLA;
+            TerrainManager tm = TerrainManager.instance;
+            float[] sub = subRiserva;
+            for (int n = 0; n < 16; n++) sub[n] = float.MaxValue;
+            const int SUB = 16;
+            bool ignota = false;
+            for (int sz = 0; sz <= SUB && !ignota; sz++)
+                for (int sx = 0; sx <= SUB; sx++)
+                {
+                    float x = x0 + sx * (TCELLA / SUB), z = z0 + sz * (TCELLA / SUB);
+                    Vector3 v = new Vector3(x, 0f, z);
+                    float hh = tm.SampleDetailHeight(v);
+                    if ((sx & 3) == 0 && (sz & 3) == 0)
+                    {
+                        hh = Mathf.Min(hh, tm.SampleRawHeightSmooth(v));
+                        hh = Mathf.Min(hh, tm.SampleFinalHeightSmooth(x / 16f + 540f, z / 16f + 540f) * 0.015625f);
+                    }
+                    if (float.IsNaN(hh)) { ignota = true; break; }
+                    int a1 = Math.Min(sx >> 2, 3), a0 = (sx & 3) == 0 && sx > 0 ? (sx >> 2) - 1 : a1;
+                    int b1 = Math.Min(sz >> 2, 3), b0 = (sz & 3) == 0 && sz > 0 ? (sz >> 2) - 1 : b1;
+                    for (int b = b0; b <= b1; b++)
+                        for (int a = a0; a <= a1; a++)
+                            if (hh < sub[b * 4 + a]) sub[b * 4 + a] = hh;
+                }
+            // networks and buildings that cut the terrain: there the drawn surface is their own model
+            float sotto = ignota ? float.NegativeInfinity : PavimentoTagli(x0, z0, x1, z1);
+            float mn = float.PositiveInfinity;
+            bool giu = false;
+            for (int n = 0; n < 16; n++)
+            {
+                float q = ignota ? float.NegativeInfinity : Math.Min(sub[n], sotto) - 1f;   // 1 m margin, as the occluder
+                int kf = (j * 4 + (n >> 2)) * FG + i * 4 + (n & 3);
+                if (confronta && !(q >= suoloFine[kf])) giu = true;
+                suoloFine[kf] = q;
+                if (q < mn) mn = q;
+            }
+            suolo64[k] = mn;
+            suoloGen[k] = g;
+            // modified by the game during the calculation: used now, computed again at the next request
+            suoloOk[k] = Thread.VolatileRead(ref genCella[k]) == g;
+            return giu;
+        }
+
+        // lowest point of the networks and buildings that cut the terrain near the cell (+infinity if none; -infinity if
+        // one cannot be read). Generous: segment and node boxes widened by RETE_LATO, buildings by their whole diagonal.
+        // The game grids hold a segment in the cell of its middle point: 3 cells around (192 m beyond the cell edge) cover
+        // segments up to about 450 m long (the occluder looks 2 cells around).
+        static float PavimentoTagli(float x0, float z0, float x1, float z1)
+        {
+            float meta = TG * TCELLA * 0.5f;
+            int i = (int)((x0 + meta) / TCELLA), j = (int)((z0 + meta) / TCELLA);
+            float ax = x0 - RETE_LATO, bx = x1 + RETE_LATO, az = z0 - RETE_LATO, bz = z1 + RETE_LATO;
+            float y = float.PositiveInfinity;
+            NetManager nm = NetManager.instance;
+            NetSegment[] seg = nm.m_segments.m_buffer;
+            NetNode[] nodi = nm.m_nodes.m_buffer;
+            ushort[] sg = nm.m_segmentGrid, ng = nm.m_nodeGrid;
+            BuildingManager bm = BuildingManager.instance;
+            Building[] bb = bm.m_buildings.m_buffer;
+            ushort[] bg = bm.m_buildingGrid;
+            for (int gz = Math.Max(0, j - 3); gz <= Math.Min(TG - 1, j + 3); gz++)
+                for (int gx = Math.Max(0, i - 3); gx <= Math.Min(TG - 1, i + 3); gx++)
+                {
+                    int c = gz * TG + gx;
+                    ushort s = sg[c];
+                    int guardia = 0;
+                    while (s != 0 && guardia++ < 65536)
+                    {
+                        NetInfo ni = seg[s].Info;
+                        if (ni != null && ni.m_clipTerrain)
+                        {
+                            Bounds b = seg[s].m_bounds;
+                            if (b.max.x >= ax && b.min.x <= bx && b.max.z >= az && b.min.z <= bz)
+                                y = Math.Min(y, Finito(b.min.y) ? b.min.y - RETE_SOTTO : float.NegativeInfinity);
+                        }
+                        s = seg[s].m_nextGridSegment;
+                    }
+                    ushort nd = ng[c];
+                    guardia = 0;
+                    while (nd != 0 && guardia++ < 65536)
+                    {
+                        // the game cuts the terrain of a junction for each attached segment whose network cuts it (as TagliaTerreno)
+                        NetInfo nin = nodi[nd].Info;
+                        bool taglia = nin != null && nin.m_clipTerrain;
+                        float mh = nin != null && nin.m_clipTerrain && Finito(nin.m_minHeight) ? Math.Min(0f, nin.m_minHeight) : 0f;
+                        for (int q = 0; q < 8; q++)
+                        {
+                            ushort sq = nodi[nd].GetSegment(q);
+                            if (sq == 0 || sq >= seg.Length) continue;
+                            NetInfo si = seg[sq].Info;
+                            if (si == null || !si.m_clipTerrain) continue;
+                            taglia = true;
+                            if (Finito(si.m_minHeight) && si.m_minHeight < mh) mh = si.m_minHeight;
+                        }
+                        if (taglia)
+                        {
+                            Bounds b = nodi[nd].m_bounds;
+                            Vector3 p = nodi[nd].m_position;
+                            float r = 64f;   // around the node, or its own box (corners of the junction)
+                            if ((p.x + r >= ax && p.x - r <= bx && p.z + r >= az && p.z - r <= bz)
+                                || (b.max.x >= ax && b.min.x <= bx && b.max.z >= az && b.min.z <= bz))
+                                y = Math.Min(y, Finito(b.min.y) && Finito(p.y) ? Math.Min(b.min.y, p.y + mh) - RETE_SOTTO - 1f : float.NegativeInfinity);
+                        }
+                        nd = nodi[nd].m_nextGridNode;
+                    }
+                    ushort kb = bg[c];
+                    guardia = 0;
+                    while (kb != 0 && guardia++ < 65536)
+                    {
+                        BuildingInfo bi = bb[kb].Info;
+                        if (bi != null && bi.m_clipTerrain)
+                        {
+                            Vector3 p = bb[kb].m_position;
+                            float r = Mathf.Max(bi.m_cellWidth, bi.m_cellLength) * 8f * 1.5f + 8f;
+                            if (p.x + r >= ax && p.x - r <= bx && p.z + r >= az && p.z - r <= bz)
+                            {
+                                BuildingInfoGen gi = bi.m_generatedInfo;
+                                float fondo = (object)gi != null && Finito(gi.m_min.y) && Finito(p.y) ? p.y + Math.Min(0f, gi.m_min.y) - 1f : float.NegativeInfinity;
+                                y = Math.Min(y, fondo);
+                            }
+                        }
+                        kb = bb[kb].m_nextGridBuilding;
+                    }
+                }
+            AbbassaFondo(y);   // see FondoSuolo
+            return y;
         }
 
         static bool CilindroNasconde(float cx, float cyc, float cz, float y0, float y1, float rho, float incerto, float raggio, bool ombra)
         {
             if (!CilindroPrima || inCella || diagFrame) return false;
             if (!(y0 <= y1)) return false;
-            if (ombra && tpAttiva && !float.IsNaN(BaseTp(y0, y1))) return false;   // [revision 11] raised: the full check decides
             float R = rho + incerto;
+            if (ombra && ombreAttive)
+            {
+                // [revision 29c, step 2] first the wide base (one array read, OmbraSuolo.LARGA_R): lower than the exact one,
+                // so a hidden result is sound; only if it does not hide, the exact base (as in step 1)
+                float bl = BaseLarga(cx, cz, R);
+                if (bl > float.NegativeInfinity && CilindroCorpo(cx, cyc, cz, bl < y0 ? bl : y0, y1, R, incerto, raggio, ombra, true, false)) return true;
+                // [revision 29c] the shadow base of the full check, on the square around the cylinder: the cylinder goes down
+                // to it (it contains the box and every shadow point). Unknown or too long: the full check decides
+                float bs = BaseSuolo(cx - R, cz - R, cx + R, cz + R, y0, y1);
+                if (!(bs > float.NegativeInfinity)) return false;
+                if (bs < y0) y0 = bs;
+                return CilindroCorpo(cx, cyc, cz, y0, y1, R, incerto, raggio, ombra, false, bl > float.NegativeInfinity);
+            }
+            return CilindroCorpo(cx, cyc, cz, y0, y1, R, incerto, raggio, ombra, false, false);
+        }
+
+        // the cylinder test proper, with the base y0 already chosen. larga = base from BaseLarga, valid only with a shadow
+        // shorter than OMBRA_MAX at any distance (OmbraSuolo.LARGA_R); seconda = second try of the same object (not counted again)
+        static bool CilindroCorpo(float cx, float cyc, float cz, float y0, float y1, float R, float incerto, float raggio, bool ombra, bool larga, bool seconda)
+        {
             if (ombra && (ombreAttive || ombreIgnote))
             {
                 if (ombreIgnote) return false;   // light not recognized: the result depends on the distance, the full check decides
                 if (ombraX != luceX || ombraZ != luceZ) { luceX = ombraX; luceZ = ombraZ; luceLung = Mathf.Sqrt(ombraX * ombraX + ombraZ * ombraZ); }
                 float lo = (y1 - y0) * luceLung;
+                if (larga && !(lo < OMBRA_MAX - 0.01f)) return false;   // the wide base bounds the shadow only below OMBRA_MAX
                 // the full check ignores the shadow only if distance - radius - shadow > shadow distance
                 float lim = distOmbre + lo + raggio + incerto + 0.01f;
                 float dx = cx - camL.x, dy = cyc - camL.y, dz = cz - camL.z;
@@ -3964,7 +4524,7 @@ namespace MoreFPS
                 ax = m[4] + k * m[12]; az = m[6] + k * m[14]; normaGiu = Mathf.Sqrt(ax * ax + az * az) * 1.0001f;
                 normeVp = true;
             }
-            cilindriProvati++;
+            if (!seconda) cilindriProvati++;
             // the two centers of the bases: (cx, y0, cz) and (cx, y1, cz)
             float h = y1 - y0;
             float wA = m[12] * cx + m[13] * y0 + m[14] * cz + m[15], wB = wA + m[13] * h;
@@ -4110,18 +4670,9 @@ namespace MoreFPS
             ultimoFuori = false;
             bool cellaFatta = saltaCella;   // [revision 6] the cell test has already been done by the caller (CellaNasconde)
             saltaCella = false;
-            bool sollevato = false;
-            if (ombra && tpAttiva && !inCella)   // [revision 11b] not for the rectangle of a cell tested during the test of an object
+            if (!cellaFatta && !inCella && Settings.OccCategoria[CAT_AREE])
             {
-                // [revision 11] object raised above the ground: the shadow goes down to the terrain (see ImpostaBaseTp)
-                float yb = float.MaxValue, ya = float.MinValue;
-                for (int v = 0; v < 8; v++) { float y = pts[v * 3 + 1]; if (y < yb) yb = y; if (y > ya) ya = y; }
-                float bt = BaseTp(yb, ya);
-                if (!float.IsNaN(bt)) { sollevato = true; if (float.IsNaN(baseOmbra) || bt < baseOmbra) baseOmbra = bt; }
-            }
-            if (!cellaFatta && !inCella && !sollevato && Settings.OccCategoria[CAT_AREE])
-            {
-                if (ProvaCella(baseOmbra) == 1) return 1;
+                if (ProvaCella() == 1) return 1;
                 ultimoFuori = false;   // the (nested) cell test may have left it on
             }
             diagRw = -1;
@@ -4133,6 +4684,7 @@ namespace MoreFPS
             float dx = cx - camL.x, dy = cy - camL.y, dz = cz - camL.z;
             float dist = Mathf.Sqrt(dx * dx + dy * dy + dz * dz) - raggio;
             if (ombreIgnote) return dist > distOmbre ? 1 : 2;
+            baseOmbra = BaseValuta(baseOmbra);   // [revision 29c] only now: the body is covered and the shadow decides
             // Unity draws the shadow of an object beyond the shadow distance if the shadow falls inside: its length counts
             float ymin = float.MaxValue, ymax = float.MinValue;
             for (int v = 0; v < 8; v++) { float y = pts[v * 3 + 1]; if (y < ymin) ymin = y; if (y > ymax) ymax = y; }
@@ -4491,7 +5043,6 @@ namespace MoreFPS
             }
             float rr = r + margine;
             float x0 = c.x - rr, y0 = c.y - rr, z0 = c.z - rr, x1 = c.x + rr, y1 = c.y + rr, z1 = c.z + rr;
-            ImpostaBaseTp(cat, ombra, c.x, c.z, rr);   // [revision 11]
             int esito;
             // [revision 6] cylinder test (around the cube: radius times sqrt 2), then cell before the corners
             if (CilindroNasconde(c.x, c.y, c.z, y0, y1, rr * 1.4142137f, 0f, rr, ombra)) esito = 1;
@@ -4547,7 +5098,6 @@ namespace MoreFPS
             float cx = pos.x + (m00 * clx + m01 * cly + m02 * clz);
             float cy = pos.y + (m10 * clx + m11 * cly + m12 * clz);
             float cz = pos.z + (m20 * clx + m21 * cly + m22 * clz);
-            ImpostaBaseTp(cat, ombra, cx, cz, raggio);   // [revision 11]
             float axx = m00 * ex, axy = m10 * ex, axz = m20 * ex;
             float ayx = m01 * ey, ayy = m11 * ey, ayz = m21 * ey;
             float azx = m02 * ez, azy = m12 * ez, azz = m22 * ez;
@@ -4679,7 +5229,6 @@ namespace MoreFPS
             }
             float cx = pos.x + lx, cy = pos.y + ly, cz = pos.z + lz;
             float x0 = cx - ex, y0 = cy - ey, z0 = cz - ez, x1 = cx + ex, y1 = cy + ey, z1 = cz + ez;
-            ImpostaBaseTp(cat, ombra, cx, cz, raggio);   // [revision 11]
             int esito;
             // [revision 6] cylinder test, then cell before the corners
             if (CilindroNasconde(cx, cy, cz, y0, y1, Mathf.Sqrt(ex * ex + ez * ez) * 1.0001f, 0f, raggio, ombra)) esito = 1;
@@ -4716,7 +5265,6 @@ namespace MoreFPS
             // [revision 6] cylinder test, without even sine and cosine: axis on the position, heights of the box;
             // the real center is at most |lx| + |lz| horizontally from the position
             float aey = ey < 0f ? -ey : ey;
-            ImpostaBaseTp(cat, ombra, px, pz, raggio + (lx < 0f ? -lx : lx) + (lz < 0f ? -lz : lz));   // [revision 11]
             if (CilindroNasconde(px, py + ly, pz, py + ly - aey, py + ly + aey, Mathf.Sqrt(ex * ex + ez * ez) * 1.0001f, (lx < 0f ? -lx : lx) + (lz < 0f ? -lz : lz), raggio, ombra))
             {
                 Ricorda(slot, 1);
@@ -5556,7 +6104,8 @@ namespace MoreFPS
                 {
                 float pa = hu * ux, pb = hv * uz, pc = hu * uz, pd = hv * ux;
                 if (pa < 0f) pa = -pa; if (pb < 0f) pb = -pb; if (pc < 0f) pc = -pc; if (pd < 0f) pd = -pd;
-                if (CellaNasconde(cx - pa - pb, qy0, cz - pc - pd, cx + pa + pb, qy1, cz + pc + pd, cx, cy, cz, rg)) ri = 1;
+                // [revision 29c] containment of the stretch's own box (the cell's shadow base already reaches the terrain)
+                if (CellaNasconde(cx - pa - pb, y0 < y1 ? y0 : y1, cz - pc - pd, cx + pa + pb, qy1, cz + pc + pd, cx, cy, cz, rg)) ri = 1;
                 else
                 {
                     int k = 0;
@@ -6494,7 +7043,7 @@ namespace MoreFPS
             catch (Exception) { return true; }
         }
 
-        public static bool PrefixParcheggiato(ref VehicleParked __instance, ushort parkedVehicleID, ref bool __result)
+        public static bool PrefixParcheggiato(ref VehicleParked __instance, RenderManager.CameraInfo cameraInfo, ushort parkedVehicleID, ref bool __result)
         {
             if (OmbreAttive) { ombOgg = CAT_PARCHEGGIATI + 1; oggId = parkedVehicleID; ombOggStato = 0; ombFig = 0; }   // [revision 7]
             if (!Attiva || Spento()) return true;
@@ -6502,6 +7051,11 @@ namespace MoreFPS
             {
                 VehicleInfo info = __instance.Info;
                 if ((object)info == null || (object)info.m_generatedInfo == null) return true;
+                // [revision 28c] the game's own first checks, in its order: a vehicle it would not draw (not created, or
+                // beyond its render distance, 500-700 m) is left to the game, which skips it at once. Before, every parked
+                // vehicle of the 2 km frustum box was tested and counted as hidden (1182 at 4-7 km in the 21/12 test)
+                if (((int)__instance.m_flags & 11) != 1) return true;
+                if ((object)cameraInfo == null || !cameraInfo.CheckRenderDistance(__instance.m_position, info.m_maxRenderDistance)) return true;
                 Vector3 mn, mx;
                 ScatolaVeicolo(info, out mn, out mx);
                 if (NascondiScatola(CAT_PARCHEGGIATI, __instance.m_position, __instance.m_rotation, mn, mx, true, 0f, true, false))
@@ -6515,15 +7069,21 @@ namespace MoreFPS
         }
 
         // citizens (they move: no cache)
-        public static bool PrefixCittadino(ref CitizenInstance __instance, ushort instanceID)
+        public static bool PrefixCittadino(ref CitizenInstance __instance, RenderManager.CameraInfo cameraInfo, ushort instanceID)
         {
             if (!Attiva || Spento()) return true;   // [revision 3] when paused no interpolated position for nothing
             try
             {
+                // [revision 28c] the game's own first checks, as for parked vehicles: a citizen it would not draw (without
+                // the Character flag, 16, or beyond min(LOD factor x 800, render distance + camera height / 2)) is left to the game, which
+                // skips it at once. 10 m of margin: the game measures from the frame position, this from the smooth one
+                CitizenInfo ci = __instance.Info;
+                if (((int)__instance.m_flags & 16) == 0 || (object)ci == null || (object)cameraInfo == null) return true;
                 Vector3 p = __instance.GetSmoothPosition(instanceID);
+                float distCit = Mathf.Min(RenderManager.LevelOfDetailFactor * 800f, ci.m_maxRenderDistance + cameraInfo.m_height * 0.5f);
+                if (!cameraInfo.CheckRenderDistance(p, distCit + 10f)) return true;
                 // vertical column (rotation not needed): radius and height from the model, with margin for animals
                 // longer than wide and for animations
-                CitizenInfo ci = __instance.Info;
                 float rr = 0.6f, hh = 2.1f;
                 if ((object)ci != null) { rr = Mathf.Max(0.6f, ci.m_radius * 1.5f + 0.3f); hh = Mathf.Max(1f, ci.m_height) + 0.3f; }
                 if (NascondiScatolaDritta(CAT_CITTADINI, p, new Vector3(-rr, -0.2f, -rr), new Vector3(rr, hh, rr), true, 0f, simFerma, false)) return false;

@@ -1,0 +1,3 @@
+<Project>
+  <!-- stops the solution settings (net35, game libraries) from applying to this stand-alone test -->
+</Project>

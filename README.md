@@ -25,6 +25,8 @@ Former name: "Culling Intelligente". The binary is installed as
 | `MoreFPS\` | step 3: the mod, with the two integrations embedded. Output `MoreFPS\bin\<Configuration>\MoreFPS.dll` |
 | `Source\Culling.cs` | `Settings`, `Mod` (IUserMod, options page), `Loading` (LoadingExtensionBase), `Cull` (size culling), `MoreFpsBehaviour` (per-frame work, A/B, on-screen stats) |
 | `Source\Occlusione.cs` | `Occlusion`: occluder collection, worker jobs, object tests, building shape analysis and disk cache |
+| `Source\Inquadratura.cs` | [revision 30] faster view test: prepared camera planes and the transpiler on `CameraInfo.Intersect` |
+| `Source\OmbraSuolo.cs` | [revision 29c] base of an object's shadow on the terrain (march along the light over a lower bound of the terrain), shared with `tests\ShadowBaseTest` |
 | `Source\OccCore.cs` | `OccCore` (software rasterizer, depth pyramid, tests) and `OccMesh` (voxel grid, visibility interior, box selection/growth/verification) |
 | `Source\PoCull.cs` | Procedural Objects integration → assembly `MoreFPS.PO` |
 | `Source\ImtCull.cs` | Intersection Marking Tool integration → assembly `MoreFPS.IMT` |
@@ -95,6 +97,47 @@ Revision 28 (19 December 2026): full code review (several rounds, the last one f
   with roads. While the map has a terrain-cutting segment whose box is wider than 320 m along x or z (only with
   mods: the game splits roads every 100 m) the finer rule is off; the statistics panel says so.
 
+Revision 29 (21 December 2026): distant buildings drawn twice.
+- Far away the game draws the buildings of a 384 m square as one merged block of LOD models. When another layer of the
+  same square is still near (typically props visible from very far, e.g. with Prop Control's adaptive visibility or
+  Ploppable Asphalt), the game walks every building of the square one by one to draw its props, and each building also
+  draws its own LOD model again, on top of the same model already in the block. Measured in game: 1874 such second
+  copies per frame in a wide view. Now, only inside that walk, a building whose layer is drawn by the block of its square
+  in that frame and whose model the game put into the block (`CanUseGroupMesh`) does not draw its LOD model a second
+  time; props, problem icons, buildings that are upgrading or collapsed, and the full model (if visible at that
+  distance) go the game's way. Option "Do not draw a second time the distant buildings already in the merged block"
+  (panel and ESC options, on by default, part of "Culling enabled" and of the A/B test); the statistics show how many
+  LOD models per frame are not drawn a second time.
+- Parked vehicles (revision 28c, added on top of revision 29): the game's own checks (created flag, render distance of
+  500-700 m) run before the occlusion test, as for moving vehicles. Before, every parked vehicle of the 2 km frustum box
+  was tested and counted as hidden, also the ones the game skips anyway (1182 at 4-7 km in one test): main-thread time
+  and statistics saved, nothing drawn differently.
+- Walking citizens (revision 28c): the same fix. The game's Character flag and its render distance (at most 800 m at the
+  default level of detail) are checked before the occlusion test, with 10 m of margin for the smoothed position.
+- Shadows on embankments and steep slopes (revision 29c): an object outside the screen or behind something is hidden only
+  if its shadow is hidden too, but the shadow was followed only down to the bottom of the object (for Procedural Objects
+  and large props: the terrain under them minus a 15% slope). On a river bank, an embankment or a steep slope the real
+  shadow keeps going down and lands lower and farther away: trees just outside the screen were hidden and their shadow,
+  visible in the image, disappeared. Now every object tested with its shadow (trees, buildings, props, Procedural
+  Objects, networks, vehicles, citizens, terrain patches, 64 m cells, 384 m areas, distant blocks) marches along the
+  light over a lower bound of the terrain (the terrain occluder cells, 16/64/256 m, or a reserve grid computed on
+  request when the occluder is off or a cell is excluded) and takes as the base of its shadow the lowest height any
+  ray from the box can land on (proof in `Source/OmbraSuolo.cs`, random-terrain test in `tests/ShadowBaseTest`). The
+  result of each box is kept until the light or the terrain changes. Near drops slightly fewer objects are hidden, but
+  shadows no longer disappear. No new setting. The quick cylinder test, run for every object tested with its shadow,
+  first tries a wide base kept per 64 m cell (the lowest terrain bound within 320 m, valid for objects up to 64 m wide
+  with a shadow shorter than 250 m, independent of the light): one array read; only if that does not hide the object
+  the exact base is looked up.
+
+Revision 30 (23 December 2026): faster "inside the view" test.
+- The game asks `RenderManager.CameraInfo.Intersect` for every tree, prop, building, road, intersection, vehicle and
+  block it examines; each call copies the six camera planes by value several times. The planes are now prepared once
+  per camera update (shadow offset included) and the two `Intersect` methods answer at their start
+  (`Source\Inquadratura.cs`, a transpiler that keeps the game's code whole after it). The answer is the game's: near a
+  border, within the rounding margin, or with values that are not normal numbers, the original code runs. Camera data
+  changed by another mod after the game are noticed before each manager draws and prepared again. Option "Faster test of
+  what is inside the view (same result)" (panel and ESC options, on by default); status in the load line ("view test").
+
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`
 - Data folder `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS\`: `shape_cache.bin` (shape cache, version 3),
@@ -107,6 +150,14 @@ Stand-alone test programs used during development (Mono, outside the game): type
 loading of the integration assemblies from file and from bytes, per-method IL dump for comparing builds,
 property test of the box selection (random shapes), full shape pipeline test (boxes never outside the solid),
 coverage comparison of box criteria, shape cache compaction test, rasterizer edge test, unused-method finder.
+`ShadowBaseTest\` (revision 29c, `dotnet run -c Release`): the shadow base of `Source/OmbraSuolo.cs` on random terrains
+(embankments, walls, slopes up to 80 degrees, double steps, sunken roads, ditch + wall), rays traced from random boxes;
+also the wide base of the quick cylinder test and the 2 m grid rounding. `ShadowBaseBench\` (`dotnet run -c Release`, .NET 8 or `-f net35`): time of 28,000 shadow
+base lookups, before and after the wide base.
+`ViewTestHarmony\` (revision 30, `dotnet run -c Release`, x64, needs the game's Managed folder and the Harmony mod):
+Harmony builds the game's two `CameraInfo.Intersect` methods with the mod's transpiler (reverse patch: redirecting
+game methods outside Unity's Mono crashes the process) and 8 million answers on random cameras and objects are
+compared with the unpatched game method.
 They reference build-machine paths; adapt before use.
 
 ## License

@@ -51,6 +51,10 @@ namespace MoreFPS
         public static bool[] OccCategoria = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
         public static bool Statistiche = false;
         public static bool PulsanteMF = true;
+        // [revision 29] distant buildings already in the merged block of their square: their LOD model is not drawn a second time
+        public static bool SaltaDoppi = true;
+        // [revision 30] faster test of what is inside the view (Inquadratura): same result as the game's
+        public static bool InquadraturaVeloce = true;
 
         // mod data folder (logs, shape memory): outside Addons\Mods, so the game does not mistake it
         // for a local mod without files
@@ -108,6 +112,8 @@ namespace MoreFPS
                         case "Diagnostics": Diagnostica = v == "1"; break;
                         case "OcclusionResolution": RisoluzioneOcclusione = (int)F(v); break;
                         case "OcclusionCores": CoreOcclusione = (int)F(v); break;
+                        case "SkipDoubleBuildings": SaltaDoppi = v == "1"; break;
+                        case "FastViewTest": InquadraturaVeloce = v == "1"; break;
                         default:
                             if (k.StartsWith("Occ_"))
                             {
@@ -160,7 +166,9 @@ namespace MoreFPS
                     "Diagnostics=" + (Diagnostica ? "1" : "0") + "\n" +
                     "ShadowOnly=" + (SoloOmbra ? "1" : "0") + "\n" +
                     "OcclusionResolution=" + RisoluzioneOcclusione + "\n" +
-                    "OcclusionCores=" + CoreOcclusione + "\n" + Categorie());
+                    "OcclusionCores=" + CoreOcclusione + "\n" +
+                    "SkipDoubleBuildings=" + (SaltaDoppi ? "1" : "0") + "\n" +
+                    "FastViewTest=" + (InquadraturaVeloce ? "1" : "0") + "\n" + Categorie());
             }
             catch (Exception) { }
         }
@@ -259,6 +267,10 @@ namespace MoreFPS
 
             UIHelperBase om = helper.AddGroup("Shadows (apparent size of the shadow in pixels, from sun direction and object height)");
             Cursore(om, "Remove shadows smaller than (all objects, 0 = never)", 0f, 32f, 0.5f, Settings.SogliaOmbraTutti, v => Settings.SogliaOmbraTutti = v);
+
+            UIHelperBase ed = helper.AddGroup("Buildings");
+            Casella(ed, "Do not draw a second time the distant buildings already in the merged block of their square", Settings.SaltaDoppi, v => Settings.SaltaDoppi = v);
+            Casella(ed, "Faster test of what is inside the view (same result)", Settings.InquadraturaVeloce, v => Settings.InquadraturaVeloce = v);   // [revision 30]
 
             UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+U measure, Ctrl+Shift+J real");
             Casella(o, "Really hide objects covered by buildings", Settings.OcclusioneReale, v => Settings.OcclusioneReale = v);
@@ -990,7 +1002,7 @@ namespace MoreFPS
         float messaggioFino;
         float inizioFinestra;
         int fotFinestra;
-        long dv, ds, pv, ps, iv, isc, om, cv, cs, ap, av, rp, rv, lp, lv;
+        long dv, ds, pv, ps, iv, isc, om, cv, cs, ap, av, rp, rv, lp, lv, ed;
         string testoStat = "";
         string fileStat;
 
@@ -1099,7 +1111,7 @@ namespace MoreFPS
         string Stato()
         {
             if (Patch.Errore.Length > 0) return "ERROR " + Patch.Errore;
-            return Patch.Agganciati + " methods | " + Patch.StatoImt + " | " + Patch.StatoPo + " | " + Patch.StatoOmbre + " | " + Patch.StatoCorsie;
+            return Patch.Agganciati + " methods | " + Patch.StatoImt + " | " + Patch.StatoPo + " | " + Patch.StatoOmbre + " | " + Patch.StatoCorsie + " | " + Patch.StatoInquadratura;
         }
 
         void Start()
@@ -1202,6 +1214,7 @@ namespace MoreFPS
             iv += Cull.imtValutate; isc += Cull.imtScartate; om += Cull.ombreTolte; cv += Cull.corsieValutate; cs += Cull.corsieSaltate;
             ap += Occlusion.AlberiPiccoli; av += Occlusion.AlberiValutati; rp += Occlusion.RetiPiccole; rv += Occlusion.RetiValutate;
             lp += Occlusion.RetiLontaneTolte; lv += Occlusion.RetiLontaneValutate;
+            ed += Doppi.Saltati; Doppi.Saltati = 0;   // [revision 29]
             Occlusion.AlberiPiccoli = Occlusion.AlberiValutati = Occlusion.RetiPiccole = Occlusion.RetiValutate = 0;
             Occlusion.RetiLontaneTolte = Occlusion.RetiLontaneValutate = 0;
             Cull.decalValutate = Cull.decalScartate = Cull.propValutati = Cull.propScartati = 0;
@@ -1219,8 +1232,10 @@ namespace MoreFPS
                     "   small and medium trees  {11:0} / {12:0}\n   small networks  {13:0} / {14:0}\n   far network meshes  {15:0} / {16:0}\n" +
                     "   whole distant lanes skipped  {9:0} / {10:0}\n   prop shadows removed  {8:0}",
                     Settings.Attivo ? (Occlusion.CullInPausa ? "ON but PAUSED here (" + Occlusion.MotivoPausaCull() + ", one check per second)" : "ON") : "OFF", fps, ds / n, dv / n, ps / n, pv / n, isc / n, iv / n, om / n, cs / n, cv / n, ap / n, av / n, rp / n, rv / n, lp / n, lv / n);
+                // [revision 29] distant buildings already in their merged block: LOD models not drawn a second time
+                testoStat += string.Format("\n   distant building models already in their block, not redrawn  {0:0}", ed / n) + (Doppi.Stato != "" ? "  (" + Doppi.Stato + ")" : "");
                 testoStat += Occlusion.OmbreTesto(n);   // [revision 7] small shadows removed, by category
-                ap = av = rp = rv = lp = lv = 0;
+                ap = av = rp = rv = lp = lv = ed = 0;
                 if (Settings.Statistiche) Registra(fps, n);
                 Occlusion.ChiudiSecondo(n, Settings.Statistiche);   // occlusion_log only with statistics (it kept growing)
                 Occlusion.SecondoOmbre();
@@ -1318,5 +1333,118 @@ namespace MoreFPS
         }
 
         void OnDestroy() { if (abFase >= 0) { Settings.Attivo = Settings.AttivoPrimaProva; Settings.ProvaAB = false; abFase = -1; } Occlusion.Ferma(); }   // [revision 28] interrupted A/B test: restore the setting
+    }
+
+    // [revision 29] distant buildings drawn twice.
+    // Far away the game draws the buildings of a 384 m square as one merged block (their LOD models). If another
+    // layer of the same square is still "near" (for example the props layer, kept near by a prop that is visible from
+    // very far), BuildingManager.EndRenderingImpl walks all the buildings of the square one by one with the near
+    // layers plus the layers drawn by the block: each building then draws its props (needed) and also its own LOD
+    // model, which the block already contains (the same model in the same place: a second copy).
+    // Here, only inside that walk, a building whose layer is drawn by the block of its square (rendered, not near) and
+    // whose model the game put into the block (CanUseGroupMesh) does not draw its LOD model again; everything else
+    // (props, problem icons, the full model if a mod makes it visible at that distance) goes the game's way.
+    public static class Doppi
+    {
+        public static int Saltati;          // LOD models not drawn in the frame (statistics)
+        public static bool Pronto;          // all the game methods were found and hooked
+        public static string Stato = "";    // "" = ok; otherwise why it is off (statistics)
+        static bool nelGestore;             // inside BuildingManager.EndRenderingImpl
+        static bool saltaLod;               // the building being drawn: its LOD model is already in the block
+        static Vector3 bloccoMin, bloccoMax;  // box of the block (from the lots): culling and occlusion of the block use it
+
+        public static void PrefixGestore() { nelGestore = true; saltaLod = false; }
+        // finalizers (also when the game method throws): no flag stays set after the walk
+        public static void FinaleGestore() { nelGestore = false; saltaLod = false; }
+
+        // Building.RenderInstance(CameraInfo, ushort, int): decides for this building (the game calls it only from the walk)
+        public static void PrefixEdificio(ref Building __instance, ushort buildingID, int layerMask, out bool __state)
+        {
+            __state = saltaLod;
+            saltaLod = false;
+            if (!nelGestore || !Pronto || !Settings.Attivo || !Settings.SaltaDoppi) return;
+            try
+            {
+                BuildingInfo info = __instance.Info;
+                if ((object)info == null) return;
+                int strato = info.m_prefabDataLayer;
+                if (strato < 0 || strato > 31) return;
+                int bit = 1 << strato;
+                if ((layerMask & bit) == 0) return;
+                // only the walk of the squares with a near layer (it adds the near layers to the mask): the second walk, of
+                // the buildings the game never puts into the block, passes the mask without them
+                RenderGroup[] gruppi = RenderManager.instance.m_groups;
+                // upgrading (two models drawn while the new one grows) or collapsed (scaled ruins): the game's way
+                if ((__instance.m_flags & (Building.Flags.Collapsed | Building.Flags.Upgrading)) != 0) return;
+                // square of the building: the same calculation as BuildingManager (building grid of 64 m cells, 6 x 6 per square)
+                Vector3 pos = __instance.m_position;
+                int cx = Mathf.Clamp((int)(pos.x / 64f + 135f), 0, 269);
+                int cz = Mathf.Clamp((int)(pos.z / 64f + 135f), 0, 269);
+                int gi = (cz * 45 / 270) * 45 + cx * 45 / 270;
+                if (gruppi == null || gi < 0 || gi >= gruppi.Length) return;
+                RenderGroup g = gruppi[gi];
+                if (g == null) return;
+                // the building layer of the square is drawn as a block in this frame (rendered and not near)
+                if ((g.m_layersRendered & bit) == 0 || (g.m_instanceMask & bit) != 0) return;
+                if ((layerMask & g.m_instanceMask) == 0) return;
+                RenderGroup.MeshLayer ml = g.GetLayer(strato);
+                if (ml == null || ml.m_mesh == null) return;
+                // block waiting to be rebuilt (a building just changed): it may not contain this building yet
+                if (ml.m_dataDirty || ml.m_meshDirty) return;
+                // the game puts the model into the block only for these buildings (the others are drawn one by one)
+                if (!info.m_buildingAI.CanUseGroupMesh(buildingID, ref __instance)) return;
+                bloccoMin = ml.m_bounds.min; bloccoMax = ml.m_bounds.max;
+                saltaLod = true;
+            }
+            catch (Exception) { saltaLod = false; }
+        }
+
+        public static void FinaleEdificio(bool __state) { saltaLod = __state; }
+
+        // BuildingAI.RenderMesh, main model: skipped only when the game would draw the LOD model (the full model,
+        // if near enough for it, is still drawn)
+        public static bool PrefixModello(RenderManager.CameraInfo cameraInfo, BuildingInfo info, ref RenderManager.Instance instance)
+        {
+            if (!saltaLod) return true;
+            try
+            {
+                if ((object)info == null || cameraInfo == null || cameraInfo.CheckRenderDistance(instance.m_position, info.m_minLodDistance)) return true;
+                if (!DentroBlocco(instance.m_dataMatrix1, info.m_generatedInfo)) return true;
+            }
+            catch (Exception) { return true; }
+            Saltati++;
+            return false;
+        }
+
+        // The block is culled (by Unity at the screen edges, by the occlusion of this mod) with the box of the building lots.
+        // A model that sticks out of that box (assets larger than their lot, on the edge of the square) is drawn
+        // the game's way: drawn alone it is tested with its own size, so the part outside the box stays visible.
+        // Model box (top corners, world position) inside the block box, with the same 2 m margin of the block occlusion.
+        static bool DentroBlocco(Matrix4x4 m, BuildingInfoGen gi)
+        {
+            if (gi == null) return false;
+            Vector3 a = gi.m_min, b = gi.m_max;
+            const float M = 2f;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 p = m.MultiplyPoint3x4(new Vector3((i & 1) == 0 ? a.x : b.x, b.y, (i & 2) == 0 ? a.z : b.z));
+                if (!(p.x >= bloccoMin.x - M && p.x <= bloccoMax.x + M && p.z >= bloccoMin.z - M && p.z <= bloccoMax.z + M && p.y <= bloccoMax.y + M)) return false;
+            }
+            return true;
+        }
+
+        // BuildingAI.RenderMesh, sub-models (in the block as well)
+        public static bool PrefixSottomodello(RenderManager.CameraInfo cameraInfo, BuildingInfoBase subInfo, Matrix4x4 matrix, ref RenderManager.Instance instance)
+        {
+            if (!saltaLod) return true;
+            try
+            {
+                if ((object)subInfo == null || cameraInfo == null || cameraInfo.CheckRenderDistance(instance.m_position, subInfo.m_minLodDistance)) return true;
+                if (!DentroBlocco(instance.m_dataMatrix1 * matrix, subInfo.m_generatedInfo)) return true;
+            }
+            catch (Exception) { return true; }
+            Saltati++;
+            return false;
+        }
     }
 }

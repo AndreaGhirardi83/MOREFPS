@@ -286,6 +286,10 @@ namespace MoreFPS
             Settings.SogliaReti = Cursore(Settings.SogliaReti, 0f, 16f, 0.25f, "Networks: minimum cross-section (0 = never)", " px");
             Settings.SogliaOmbraTutti = Cursore(Settings.SogliaOmbraTutti, 0f, 32f, 0.5f, "Remove shadows smaller than (0 = never)", " px");
 
+            GUILayout.Label("Buildings", stTitolo);   // [revision 29]
+            Settings.SaltaDoppi = Casella(Settings.SaltaDoppi, "Do not draw a second time the distant buildings already in the merged block of their square");
+            Settings.InquadraturaVeloce = Casella(Settings.InquadraturaVeloce, "Faster test of what is inside the view (same result)");   // [revision 30]
+
             sezOcclusione = GUILayout.Toggle(sezOcclusione, sezOcclusione ? " Occlusion culling  [close]" : " Occlusion culling  [open]", stTitolo);
             if (sezOcclusione)
             {

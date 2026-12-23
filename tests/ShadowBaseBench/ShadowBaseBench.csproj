@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Timing of the shadow base lookups of the quick cylinder test, 28,000 calls per frame (revision 29c, step 2).
+       dotnet run -c Release (.NET 8), or -f net35 (compiled against the game's mscorlib 2.0, run on the .NET Framework 4 CLR) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net35</TargetFrameworks>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net35'">
+    <FrameworkPathOverride>C:\Program Files (x86)\Steam\steamapps\common\Cities_Skylines\Cities_Data\Managed</FrameworkPathOverride>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <NoStdLib>true</NoStdLib>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
+    <Reference Include="mscorlib"><HintPath>$(FrameworkPathOverride)\mscorlib.dll</HintPath></Reference>
+    <Reference Include="System"><HintPath>$(FrameworkPathOverride)\System.dll</HintPath></Reference>
+    <None Include="App.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Source\OmbraSuolo.cs" Link="OmbraSuolo.cs" />
+  </ItemGroup>
+</Project>

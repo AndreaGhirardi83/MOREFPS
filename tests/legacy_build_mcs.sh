@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 M=/mnt/user-data/uploads/Managed
 BASE="-nostdlib -noconfig -r:$M/mscorlib.dll -r:$M/System.dll -r:$M/System.Core.dll -target:library -optimize+ -nowarn:0618,0414,0219,0169,0649 -r:../il/Assembly-CSharp.dll -r:../il/ColossalManaged.dll -r:../il/ICities.dll -r:../il/UnityEngine.dll"
-CORE="Culling.cs Occlusione.cs OccCore.cs Pannello.cs"
+CORE="Culling.cs Occlusione.cs OccCore.cs OmbraSuolo.cs Inquadratura.cs Pannello.cs"
 mkdir -p obj
 # 1) core without resources, only to compile the integrations
 mcs $BASE -out:obj/MoreFPS.dll $CORE

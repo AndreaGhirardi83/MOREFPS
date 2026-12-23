@@ -14,6 +14,8 @@
     <Compile Include="$(SourceDir)Culling.cs" Link="Culling.cs" />
     <Compile Include="$(SourceDir)Occlusione.cs" Link="Occlusione.cs" />
     <Compile Include="$(SourceDir)OccCore.cs" Link="OccCore.cs" />
+    <Compile Include="$(SourceDir)OmbraSuolo.cs" Link="OmbraSuolo.cs" />
+    <Compile Include="$(SourceDir)Inquadratura.cs" Link="Inquadratura.cs" />
     <Compile Include="$(SourceDir)Pannello.cs" Link="Pannello.cs" />
     <Compile Include="$(SourceDir)Patch.cs" Link="Patch.cs" />
   </ItemGroup>
