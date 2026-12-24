@@ -6282,12 +6282,14 @@ namespace MoreFPS
                 if (modo != 0 && Settings.OcclusioneReale && Settings.OccCategoria[CAT_STRADE])
                 {
                     long t0 = Inizio();
-                    if (!ConProp(segmentID, b0, ni, nidx)) { Fine(t0, CAT_STRADE); return true; }
                     int slot = SlotId(4, segmentID);
                     // [revision 3] same memory as the other objects also for the surface: before, with a still
                     // camera, a visible surface was rechecked every 3-18 frames and a covered one (or with only its
                     // shadow in view) at EVERY frame, with a full check and a terrain height reading
                     if (VistoDaPoco(slot)) { Fine(t0, CAT_STRADE); return true; }
+                    // [revision 31] after the memory and not before it: both answers draw the road whole, and ConProp measures
+                    // the segment again (it was done at every frame for every visible road)
+                    if (!ConProp(segmentID, b0, ni, nidx)) { Fine(t0, CAT_STRADE); return true; }
                     // [revision 6] view changed in this frame: nothing to find (see vistaCambiataFrame)
                     if (vistaCambiataFrame != frameCorrente && mem[slot].verNasc == versioneVista && mem[slot].chiave == chiaveUltima)
                     {
@@ -6933,6 +6935,71 @@ namespace MoreFPS
             catch (Exception) { return true; }
         }
 
+        // [revision 31] bounds of the large blocks, remembered. Before, every large block drawn walked the layer lists of its 25
+        // squares at every frame (about 200 objects scattered in memory) to find the same bounds as in the previous frame.
+        // The game writes the bounds of a layer in one place only, RenderGroup.UpdateMesh (main thread, like the drawing);
+        // layers are only ever added at the end of a list, never removed or renumbered, and a new one has no bounds and no mesh
+        // until its first UpdateMesh. So the bounds of a large block hold until UpdateMesh runs on one of its 25 squares:
+        // the prefix below counts it BEFORE the game writes (no exception in the game can leave an old value valid).
+        // Without that hook the lists are walked every time, as before.
+        const int MEGA_N = RenderManager.MEGA_GROUP_RESOLUTION, MEGA_K = RenderManager.GROUP_RESOLUTION / RenderManager.MEGA_GROUP_RESOLUTION;
+        static bool megaAgganciata;
+        static RenderGroup[] megaGruppi;   // array the memory refers to
+        static readonly int[] megaVer = new int[MEGA_N * MEGA_N];
+        static readonly int[] megaVerCalc = new int[MEGA_N * MEGA_N * 32];   // version of the remembered bounds
+        static readonly byte[] megaStato = new byte[MEGA_N * MEGA_N * 32];   // 0 never computed, 1 bounds found, 2 all layers empty
+        static readonly Vector3[] megaMin = new Vector3[MEGA_N * MEGA_N * 32], megaMax = new Vector3[MEGA_N * MEGA_N * 32];
+
+        // forgets everything; agganciata = the hook on RenderGroup.UpdateMesh is in place
+        public static void AzzeraMega(bool agganciata)
+        {
+            megaAgganciata = agganciata;
+            megaGruppi = null;
+            Array.Clear(megaStato, 0, megaStato.Length);
+        }
+
+        // RenderGroup.UpdateMesh(layer): the bounds of one layer of this square are about to change
+        public static void PrefixAggiornaMesh(RenderGroup __instance)
+        {
+            int x = __instance.m_x / MEGA_K, z = __instance.m_z / MEGA_K;
+            if (x >= 0 && x < MEGA_N && z >= 0 && z < MEGA_N) megaVer[z * MEGA_N + x]++;
+        }
+
+        // bounds of layer "strato" in the 25 squares of the large block (mx0, mz0); false = no layer with something in it
+        static bool ConfiniMega(RenderGroup[] gr, int mx0, int mz0, int strato, out Vector3 mn, out Vector3 mx)
+        {
+            if (!megaAgganciata || strato < 0 || strato >= 32 || mx0 < 0 || mz0 < 0 || mx0 >= MEGA_N || mz0 >= MEGA_N)
+                return CalcolaMega(gr, mx0, mz0, strato, out mn, out mx);
+            if (!ReferenceEquals(gr, megaGruppi)) { Array.Clear(megaStato, 0, megaStato.Length); megaGruppi = gr; }
+            int m = mz0 * MEGA_N + mx0, i = m * 32 + strato;
+            if (megaStato[i] != 0 && megaVerCalc[i] == megaVer[m]) { mn = megaMin[i]; mx = megaMax[i]; return megaStato[i] == 1; }
+            bool trovato = CalcolaMega(gr, mx0, mz0, strato, out mn, out mx);
+            megaMin[i] = mn; megaMax[i] = mx; megaVerCalc[i] = megaVer[m]; megaStato[i] = trovato ? (byte)1 : (byte)2;
+            return trovato;
+        }
+
+        static bool CalcolaMega(RenderGroup[] gr, int mx0, int mz0, int strato, out Vector3 mn, out Vector3 mx)
+        {
+            const int R = RenderManager.GROUP_RESOLUTION;
+            mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue); mx = -mn;
+            bool trovato = false;
+            for (int z = mz0 * MEGA_K; z < (mz0 + 1) * MEGA_K && z < R; z++)
+                for (int x = mx0 * MEGA_K; x < (mx0 + 1) * MEGA_K && x < R; x++)
+                {
+                    RenderGroup g = gr[z * R + x];
+                    if (g == null) continue;
+                    int guardia = 0;
+                    for (RenderGroup.MeshLayer l = g.m_layers; l != null && guardia++ < 32; l = l.m_nextLayer)
+                    {
+                        if (l.m_layer != strato) continue;
+                        Vector3 a = l.m_bounds.min, b = l.m_bounds.max;
+                        if (b.x < a.x) continue;   // empty layer
+                        mn = Vector3.Min(mn, a); mx = Vector3.Max(mx, b); trovato = true;
+                    }
+                }
+            return trovato;
+        }
+
         public static bool PrefixMega(MegaRenderGroup __instance, MegaRenderGroup.MeshLayer layer, out bool __state)
         {
             __state = SoloOmbraAttiva;
@@ -6940,25 +7007,8 @@ namespace MoreFPS
             try
             {
                 // bounds = union of the same layers of the 5 x 5 squares from which the game builds the large block
-                RenderGroup[] gr = RenderManager.instance.m_groups;
-                const int R = RenderManager.GROUP_RESOLUTION, K = RenderManager.GROUP_RESOLUTION / RenderManager.MEGA_GROUP_RESOLUTION;
-                Vector3 mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue), mx = -mn;
-                bool trovato = false;
-                for (int z = __instance.m_z * K; z < (__instance.m_z + 1) * K && z < R; z++)
-                    for (int x = __instance.m_x * K; x < (__instance.m_x + 1) * K && x < R; x++)
-                    {
-                        RenderGroup g = gr[z * R + x];
-                        if (g == null) continue;
-                        int guardia = 0;
-                        for (RenderGroup.MeshLayer l = g.m_layers; l != null && guardia++ < 32; l = l.m_nextLayer)
-                        {
-                            if (l.m_layer != layer.m_layer) continue;
-                            Vector3 a = l.m_bounds.min, b = l.m_bounds.max;
-                            if (b.x < a.x) continue;   // empty layer
-                            mn = Vector3.Min(mn, a); mx = Vector3.Max(mx, b); trovato = true;
-                        }
-                    }
-                if (!trovato) return true;
+                Vector3 mn, mx;
+                if (!ConfiniMega(RenderManager.instance.m_groups, __instance.m_x, __instance.m_z, layer.m_layer, out mn, out mx)) return true;
                 return !Blocco(mn, mx, layer.m_shadows, layer.m_layer);
             }
             catch (Exception) { return true; }

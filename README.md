@@ -138,6 +138,13 @@ Revision 30 (23 December 2026): faster "inside the view" test.
   changed by another mod after the game are noticed before each manager draws and prepared again. Option "Faster test of
   what is inside the view (same result)" (panel and ESC options, on by default); status in the load line ("view test").
 
+Revision 31 (24 December 2026): two checks made cheaper, same picture.
+- Large distant blocks (about 2 km, 5 x 5 squares): their bounds were found again at every frame by walking the layer
+  lists of the 25 squares. They are now remembered until the game rebuilds one of those squares (a prefix on
+  `RenderGroup.UpdateMesh`, the only place where the game writes them); without that hook they are walked as before.
+- Visible roads: the segment was measured again at every frame before looking at the "seen a moment ago" memory; the
+  memory is now looked at first. Both answers draw the road whole, so the order does not change the result.
+
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`
 - Data folder `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS\`: `shape_cache.bin` (shape cache, version 3),
@@ -158,6 +165,8 @@ base lookups, before and after the wide base.
 Harmony builds the game's two `CameraInfo.Intersect` methods with the mod's transpiler (reverse patch: redirecting
 game methods outside Unity's Mono crashes the process) and 8 million answers on random cameras and objects are
 compared with the unpatched game method.
+`LargeBlockBoundsTest\` (revision 31, Mono, `large_block_bounds_test.exe <path of MoreFPS.dll>`): remembered bounds of the large blocks
+against a full walk over a random life of the squares; with `break` the rebuilds are not signalled and it must fail.
 They reference build-machine paths; adapt before use.
 
 ## License

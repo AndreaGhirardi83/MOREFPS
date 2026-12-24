@@ -307,6 +307,14 @@ namespace MoreFPS
                     if (mg != null) Aggancia(mg, HM(M(typeof(Occlusion), "PrefixMega"), 10000), HM(M(typeof(Occlusion), "PostfixBlocco"), -10000));
                 }
                 catch (Exception) { }
+                // [revision 31] bounds of the large blocks remembered until the game rebuilds one of their squares
+                Occlusion.AzzeraMega(false);
+                try
+                {
+                    MethodInfo um = typeof(RenderGroup).GetMethod("UpdateMesh", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance, null, new Type[] { typeof(RenderGroup.MeshLayer) }, null);
+                    if (um != null) { Aggancia(um, HM(M(typeof(Occlusion), "PrefixAggiornaMesh"), 20000), null); Occlusion.AzzeraMega(true); }
+                }
+                catch (Exception) { }
                 // draw time of the game managers (for the automatic timed pause)
                 foreach (Type gt in new Type[] { typeof(BuildingManager), typeof(NetManager), typeof(PropManager), typeof(TreeManager), typeof(VehicleManager), typeof(CitizenManager) })
                 {
@@ -511,6 +519,7 @@ namespace MoreFPS
         {
             Occlusion.AgganciaTelecamere(false);
             Doppi.Pronto = false;   // [revision 29]
+            Occlusion.AzzeraMega(false);   // [revision 31]
             Inquadratura.Pronta = null;   // [revision 30] the original Intersect code from now on, also before the patches go
             if (!harmonyCreato) return;
             try { Smonta(); }
