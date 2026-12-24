@@ -560,7 +560,6 @@ namespace MoreFPS
             public float aperturaChiusa = 0f;  // CONSERVATIVE CHOICE, in meters: openings narrower than this count as closed (0 = none)
             internal int chiusura;
             public int margine = 0;            // extra pixels around the voxel footprint
-            public double msMappa, msFiltro, msVoxel; public long esatti;
             public bool unaFaccia = true;      // true: only faces turned toward the viewer stop the view (as in the game)
             public float elevMax = 90f;        // degrees: only views that go down to this angle below the horizon are tested
             public float elevSu = 90f;         // degrees: and that go up to this angle above the horizon (90 and 90 = all: boxes always valid)
@@ -568,11 +567,6 @@ namespace MoreFPS
             // lines coming up from below. false = object that can be raised or rotated (Procedural Objects not
             // resting on the terrain): it is also viewed from below, a model without a bottom stays "open".
             public bool suolo = true;
-            public float[] tappi;              // added opaque rectangles (blind walls toward the neighbors): 12 numbers = 4 corners
-            public int ntappi;
-            internal float[] tx = new float[4], ty = new float[4], tz = new float[4];
-            // statistics
-            public int mappe; public long triDisegnati;
 
             // memory
             public float[] D; internal float[] A, B, C, M;    // depth (then filtered), two scratch buffers, unfiltered copy, surrounding minimum
@@ -581,7 +575,7 @@ namespace MoreFPS
             internal float[] px, py, pz;       // projected vertices
             internal int W, H, pad;
             internal float p;                  // effective pixel
-            internal double rx, ry, rz, ux, uy, uz, dx, dy, dz, r0, u0;
+            internal double rx, ry, rz, ux, uy, uz, r0, u0;
         }
 
         // direction i of K (where the camera looks); Fibonacci spiral
@@ -665,7 +659,7 @@ namespace MoreFPS
 
         // Depth map for direction (dx,dy,dz): in v.D the distance (along the direction) of the first occluder
         // of every line through a pixel center; +inf = no occluder. Then the "closing" of the cracks.
-        static void Mappa(Vis v, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, double dx, double dy, double dz)
+        static void Mappa(Vis v, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, double dx, double dy, double dz)
         {
             // basis: r x u = d
             double ax = Math.Abs(dx), ay = Math.Abs(dy), az = Math.Abs(dz);
@@ -675,7 +669,7 @@ namespace MoreFPS
             else { rx = dy; ry = -dx; rz = 0; }
             double l = Math.Sqrt(rx * rx + ry * ry + rz * rz); rx /= l; ry /= l; rz /= l;
             double ux = dy * rz - dz * ry, uy = dz * rx - dx * rz, uz = dx * ry - dy * rx;
-            v.rx = rx; v.ry = ry; v.rz = rz; v.ux = ux; v.uy = uy; v.uz = uz; v.dx = dx; v.dy = dy; v.dz = dz;
+            v.rx = rx; v.ry = ry; v.rz = rz; v.ux = ux; v.uy = uy; v.uz = uz;
             double lx = g.dx * g.nx, ly = g.dy * g.ny, lz = g.dz * g.nz;
             // extent of the projected bbox
             double cr = g.mnx * rx + g.mny * ry + g.mnz * rz, cu = g.mnx * ux + g.mny * uy + g.mnz * uz;
@@ -714,7 +708,6 @@ namespace MoreFPS
                 if (una && area >= -1e-9f) continue;                    // face turned the other way
                 Triangolo(D, W, H, x0, y0, PZ[a], x1, y1, PZ[b], x2, y2, PZ[c], una, grasso);
             }
-            v.triDisegnati += nu; v.mappe++;
             // the terrain under the building: no looking from underground (stops lines coming up from the bottom of the bbox)
             if (v.suolo)
             {
@@ -726,19 +719,6 @@ namespace MoreFPS
                 float q3x = x0 * frx + y0 * fry + z1 * frz - fr0, q3y = x0 * fux + y0 * fuy + z1 * fuz - fu0, q3z = x0 * fdx + y0 * fdy + z1 * fdz;
                 Triangolo(D, W, H, q0x, q0y, q0z, q1x, q1y, q1z, q2x, q2y, q2z, false, 0f);
                 Triangolo(D, W, H, q0x, q0y, q0z, q2x, q2y, q2z, q3x, q3y, q3z, false, 0f);
-            }
-            // blind walls (if requested): opaque rectangles from both sides
-            for (int k = 0; k < v.ntappi; k++)
-            {
-                float[] q = v.tappi; int o = k * 12;
-                float[] sx = v.tx, sy = v.ty, sz = v.tz;
-                for (int j = 0; j < 4; j++)
-                {
-                    float x = q[o + j * 3], y = q[o + j * 3 + 1], z = q[o + j * 3 + 2];
-                    sx[j] = x * frx + y * fry + z * frz - fr0; sy[j] = x * fux + y * fuy + z * fuz - fu0; sz[j] = x * fdx + y * fdy + z * fdz;
-                }
-                Triangolo(D, W, H, sx[0], sy[0], sz[0], sx[1], sy[1], sz[1], sx[2], sy[2], sz[2], false, 0f);
-                Triangolo(D, W, H, sx[0], sy[0], sz[0], sx[2], sy[2], sz[2], sx[3], sy[3], sz[3], false, 0f);
             }
             // closing (first the minimum, then the maximum): a hole up to 2*c pixels wide takes the depth of the edge
             int cc = v.chiusura;
@@ -859,7 +839,6 @@ namespace MoreFPS
             float[] vb = new float[6];
             double bx1 = g.mnx + g.dx * NX, by1 = g.mny + g.dy * NY, bz1 = g.mnz + g.dz * NZ;
             bool[] segnata = new bool[v.direzioniMax + 8];
-            System.Diagnostics.Stopwatch sw = new System.Diagnostics.Stopwatch();
             int fatto = 0;
             for (int livello = 0; livello <= v.livelliMax && fatto < v.nd && na > 0; livello++)
             {
@@ -868,9 +847,7 @@ namespace MoreFPS
                 {
                     double dx = v.dir[k * 3], dy = v.dir[k * 3 + 1], dz = v.dir[k * 3 + 2];
                     if (-dy > sinMax + 1e-9 || dy > sinSu + 1e-9) continue;       // view steeper than allowed
-                    sw.Reset(); sw.Start();
-                    Mappa(v, g, vx, vy, vz, tri, ntri, dx, dy, dz);
-                    v.msMappa += sw.Elapsed.TotalMilliseconds; sw.Reset(); sw.Start();
+                    Mappa(v, g, vx, vy, vz, tri, dx, dy, dz);
                     float p = v.p; double ip = 1.0 / p;
                     int W = v.W, H = v.H;
                     Array.Copy(D, C, W * H);
@@ -880,7 +857,6 @@ namespace MoreFPS
                     double hd = 0.5 * (Math.Abs(dx) * g.dx + Math.Abs(dy) * g.dy + Math.Abs(dz) * g.dz);
                     int ra = (int)Math.Ceiling(hr * ip) + v.margine, rb = (int)Math.Ceiling(hu * ip) + v.margine;
                     Filtro(D, v.A, v.B, W, H, ra, rb, true);
-                    v.msFiltro += sw.Elapsed.TotalMilliseconds; sw.Reset(); sw.Start();
                     bool minimoPronto = false;
                     // voxel center (0,0,0) and steps
                     double c0x = g.mnx + 0.5 * g.dx, c0y = g.mny + 0.5 * g.dy, c0z = g.mnz + 0.5 * g.dz;
@@ -900,7 +876,6 @@ namespace MoreFPS
                         float zv = bD + x * dX + y * dY + z * dZ;          // closest point of the voxel
                         if (D[(int)fy * W + (int)fx] <= zv) { att[m++] = q; continue; }   // the whole rectangle is covered: hidden
                         // exact test: the lines (pixel centers) that REALLY cross the voxel
-                        v.esatti++;
                         int ix0 = (int)Math.Ceiling(fx - hrp - 0.5f), ix1 = (int)Math.Floor(fx + hrp - 0.5f);
                         int iy0 = (int)Math.Ceiling(fy - hup - 0.5f), iy1 = (int)Math.Floor(fy + hup - 0.5f);
                         int dove = -1;
@@ -966,7 +941,6 @@ namespace MoreFPS
                         if (quanti + 1 < 3) att[m++] = q;
                     }
                     na = m;
-                    v.msVoxel += sw.Elapsed.TotalMilliseconds;
                 }
                 fatto = ultimo;
                 if (livello == v.livelliMax) break;
@@ -1017,7 +991,7 @@ namespace MoreFPS
             {
                 double dx = v.dir[k * 3], dy = v.dir[k * 3 + 1], dz = v.dir[k * 3 + 2];
                 if (-dy > sinMax + 1e-9 || dy > sinSu + 1e-9) continue;
-                Mappa(v, g, vx, vy, vz, tri, ntri, dx, dy, dz);
+                Mappa(v, g, vx, vy, vz, tri, dx, dy, dz);
                 double p = v.p, ip = 1.0 / p; int W = v.W, H = v.H;
                 d[0] = dx; d[1] = dy; d[2] = dz;
                 for (int b = 0; b < nb; b++)

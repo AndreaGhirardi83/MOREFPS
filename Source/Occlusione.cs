@@ -253,10 +253,10 @@ namespace MoreFPS
             Cull.Prepara(ci);
             RetiValutate++;
             NetworkBounds l = Limiti(info, infoIdx);
-            float sup;
+            float sup, giu;
             // [fable_mesh] tree chosen for the stretch and fences at the edges: they count in the cross-section
             float altoS = l.alto, ragS = l.rag;
-            Bounds b = nodo ? ScatolaVera(b0, info, infoIdx, out sup) : ScatolaSegmento(id, b0, info, infoIdx, out sup, out altoS, out ragS);
+            Bounds b = nodo ? ScatolaVera(b0, info, l, out sup, out giu) : ScatolaSegmento(id, b0, info, infoIdx, out sup, out altoS, out ragS);
             float d2 = Cull.SqrDistanza(b, Cull.camPos);
             if (d2 < 1f) return false;
             float dist = Mathf.Sqrt(d2);
@@ -3916,7 +3916,6 @@ namespace MoreFPS
         // (cx, cyc, cz) = center passed to Valuta; y0..y1 = extreme heights of the box; rho = horizontal radius of the
         // box around (cx, cz); incerto = how far the real center can be horizontally from (cx, cz);
         // raggio = the one passed to Valuta (used only for the shadow distance).
-        public static bool CilindroPrima = true;
         static long cilindriUsati, cilindriProvati;
         static bool normeVp;
         static float normaX, normaY, normaW, normaDx, normaSx, normaSu, normaGiu, luceX, luceZ, luceLung;
@@ -4471,7 +4470,7 @@ namespace MoreFPS
 
         static bool CilindroNasconde(float cx, float cyc, float cz, float y0, float y1, float rho, float incerto, float raggio, bool ombra)
         {
-            if (!CilindroPrima || inCella || diagFrame) return false;
+            if (inCella || diagFrame) return false;
             if (!(y0 <= y1)) return false;
             float R = rho + incerto;
             if (ombra && ombreAttive)
@@ -5688,7 +5687,7 @@ namespace MoreFPS
         //  - the tree chosen for that stretch (m_treeInfoIndex): NetLane.RenderInstance uses it instead of the lane
         //    trees, and it can be taller and wider than those measured in Limiti.
         // supGiu/supSu = surface heights. Widens b and, if the lanes have trees, alto and rag.
-        static void AggiunteSegmento(ushort seg, NetInfo info, NetworkBounds l, float supGiu, float supSu, ref Vector3 mn, ref Vector3 mx, ref float alto, ref float rag)
+        static void AggiunteSegmento(ushort seg, NetworkBounds l, float supGiu, float supSu, ref Vector3 mn, ref Vector3 mx, ref float alto, ref float rag)
         {
             if (seg == 0) return;
             NetSegment[] sb = NetManager.instance.m_segments.m_buffer;
@@ -5745,16 +5744,21 @@ namespace MoreFPS
         static Bounds ScatolaSegmento(ushort seg, Bounds b0, NetInfo info, int infoIdx, out float superficieSu, out float alto, out float rag)
         {
             if (memoOk && seg == memoPer && seg != 0) { superficieSu = memoSup; alto = memoAlto; rag = memoRag; return memoB; }
-            Bounds b = ScatolaVera(b0, info, infoIdx, out superficieSu);
-            alto = 0f; rag = 0f;
-            if ((object)info == null) { alto = 20f; rag = 10f; return b; }
+            if ((object)info == null) { alto = 20f; rag = 10f; return ScatolaVera(b0, info, infoIdx, out superficieSu); }
             NetworkBounds l = Limiti(info, infoIdx);
+            float superficieGiu;
+            Bounds b = ScatolaVera(b0, info, l, out superficieSu, out superficieGiu);
             alto = l.alto; rag = l.rag;
             try
             {
-                Vector3 mn = b.min, mx = b.max;
-                AggiunteSegmento(seg, info, l, b0.min.y - info.m_minHeight, superficieSu, ref mn, ref mx, ref alto, ref rag);
-                b.SetMinMax(mn, mx);
+                // [revision 32] Bounds.min / max / SetMinMax written by hand (see ScatolaVera)
+                Vector3 c = b.center, e = b.extents, mn, mx;
+                mn.x = (float)(c.x - e.x); mn.y = (float)(c.y - e.y); mn.z = (float)(c.z - e.z);
+                mx.x = (float)(c.x + e.x); mx.y = (float)(c.y + e.y); mx.z = (float)(c.z + e.z);
+                AggiunteSegmento(seg, l, superficieGiu, superficieSu, ref mn, ref mx, ref alto, ref rag);
+                e.x = (float)((float)(mx.x - mn.x) * 0.5f); e.y = (float)((float)(mx.y - mn.y) * 0.5f); e.z = (float)((float)(mx.z - mn.z) * 0.5f);
+                c.x = (float)(mn.x + e.x); c.y = (float)(mn.y + e.y); c.z = (float)(mn.z + e.z);
+                b.extents = e; b.center = c;
             }
             catch (Exception) { b.Expand(new Vector3(20f, 80f, 20f)); alto = Mathf.Max(alto, 40f); rag += 10f; }
             if (seg == memoPer && seg != 0) { memoB = b; memoSup = superficieSu; memoAlto = alto; memoRag = rag; memoOk = true; }
@@ -5932,7 +5936,7 @@ namespace MoreFPS
                 {
                     ushort sg = nm.m_nodes.m_buffer[id].GetSegment(i);
                     if (sg == 0 || (sb[sg].m_leftFenceInfoIndex == 65535 && sb[sg].m_rightFenceInfoIndex == 65535)) continue;
-                    AggiunteSegmento(sg, info, senzaAlberi, supGiu, supSu, ref mn, ref mx, ref na, ref nr);
+                    AggiunteSegmento(sg, senzaAlberi, supGiu, supSu, ref mn, ref mx, ref na, ref nr);
                 }
             }
             catch (Exception) { mn.y -= 20f; mx.y += 30f; }
@@ -5947,21 +5951,33 @@ namespace MoreFPS
         // superficieSu = maximum surface height (base for the lane props)
         public static Bounds ScatolaVera(Bounds b, NetInfo info, int infoIdx, out float superficieSu)
         {
-            superficieSu = b.max.y;
-            if ((object)info == null) { b.Expand(new Vector3(10f, 20f, 10f)); return b; }
-            NetworkBounds l = Limiti(info, infoIdx);
-            float sGiu = b.min.y - info.m_minHeight, sSu = b.max.y - info.m_maxHeight;
-            superficieSu = sSu;
-            Vector3 mn = b.min, mx = b.max;
+            if ((object)info == null) { superficieSu = b.max.y; b.Expand(new Vector3(10f, 20f, 10f)); return b; }
+            float superficieGiu;
+            return ScatolaVera(b, info, Limiti(info, infoIdx), out superficieSu, out superficieGiu);
+        }
+
+        // [revision 32] It runs for every segment and node at every frame. Bounds.min / max / SetMinMax and the Vector3
+        // operators inside them are calls that Mono does not inline: here the same operations, in the same order, on single
+        // numbers. Every (float) stands where Unity stored the value in a Vector3: the result is identical to the last bit.
+        // superficieGiu = lowest surface height. info must not be null.
+        static Bounds ScatolaVera(Bounds b, NetInfo info, NetworkBounds l, out float superficieSu, out float superficieGiu)
+        {
+            Vector3 c = b.center, e = b.extents;
+            float x0 = (float)(c.x - e.x), y0 = (float)(c.y - e.y), z0 = (float)(c.z - e.z);
+            float x1 = (float)(c.x + e.x), y1 = (float)(c.y + e.y), z1 = (float)(c.z + e.z);
+            float sGiu = y0 - info.m_minHeight, sSu = y1 - info.m_maxHeight;
+            superficieSu = sSu; superficieGiu = sGiu;
             if (l.haMesh)
             {
-                mn.y = sGiu + l.meshMin - 0.1f;
-                mx.y = sSu + l.meshMax + 0.1f;
+                y0 = (float)(sGiu + l.meshMin - 0.1f);
+                y1 = (float)(sSu + l.meshMax + 0.1f);
                 float lato = Lato(info, l, K_LATO);
-                mn.x -= lato; mn.z -= lato; mx.x += lato; mx.z += lato;
+                x0 = (float)(x0 - lato); z0 = (float)(z0 - lato); x1 = (float)(x1 + lato); z1 = (float)(z1 + lato);
             }
-            mn.y -= l.extraY; mx.y += l.extraY;   // [fable_mesh] networks that follow the terrain, cables in the wind
-            b.SetMinMax(mn, mx);
+            y0 = (float)(y0 - l.extraY); y1 = (float)(y1 + l.extraY);   // [fable_mesh] networks that follow the terrain, cables in the wind
+            e.x = (float)((float)(x1 - x0) * 0.5f); e.y = (float)((float)(y1 - y0) * 0.5f); e.z = (float)((float)(z1 - z0) * 0.5f);
+            c.x = (float)(x0 + e.x); c.y = (float)(y0 + e.y); c.z = (float)(z0 + e.z);
+            b.extents = e; b.center = c;
             return b;
         }
 
@@ -6748,7 +6764,7 @@ namespace MoreFPS
             mascheraRetiPronta = true;
         }
 
-        static void SezioneRete(Bounds b0, NetInfo info, int idx, int g)
+        static void SezioneRete(NetInfo info, int idx, int g)
         {
             if (info == null) return;
             uint lm = (uint)info.m_netLayers & mascheraReti;
@@ -6774,7 +6790,7 @@ namespace MoreFPS
                     int guard = 0;
                     while (id != 0)
                     {
-                        if (sb[id].m_flags != NetSegment.Flags.None) SezioneRete(sb[id].m_bounds, sb[id].Info, sb[id].m_infoIndex, g);
+                        if (sb[id].m_flags != NetSegment.Flags.None) SezioneRete(sb[id].Info, sb[id].m_infoIndex, g);
                         id = sb[id].m_nextGridSegment;
                         if (++guard > 65536) return false;
                     }
@@ -6782,7 +6798,7 @@ namespace MoreFPS
                     guard = 0;
                     while (id != 0)
                     {
-                        if (nb[id].m_flags != NetNode.Flags.None) SezioneRete(nb[id].m_bounds, nb[id].Info, nb[id].m_infoIndex, g);
+                        if (nb[id].m_flags != NetNode.Flags.None) SezioneRete(nb[id].Info, nb[id].m_infoIndex, g);
                         id = nb[id].m_nextGridNode;
                         if (++guard > 65536) return false;
                     }

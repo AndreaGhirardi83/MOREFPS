@@ -192,7 +192,7 @@ namespace MoreFPS
             stCursore = new GUIStyle(GUI.skin.horizontalSliderThumb); stCursore.fixedWidth = Px(10); stCursore.fixedHeight = Px(12);
         }
 
-        public static void Disegna(string statistiche, string occlusione, Action avviaAB, bool abInCorso)
+        public static void Disegna(Action avviaAB, bool abInCorso)
         {
             Stili();
             if (!UuiPresente && Settings.PulsanteMF)
@@ -208,7 +208,7 @@ namespace MoreFPS
             finestra.width = 430 * S;
             finestra.height = Mathf.Min(760f * S, Screen.height - finestra.y - 40f);
             GUI.color = Color.white;
-            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(statistiche, occlusione, avviaAB, abInCorso), "More FPS  -  Ctrl+Shift+M", stFinestra);
+            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(avviaAB, abInCorso), "More FPS  -  Ctrl+Shift+M", stFinestra);
             finestra.x = Mathf.Clamp(finestra.x, 0, Screen.width - 60);
             finestra.y = Mathf.Clamp(finestra.y, 0, Screen.height - 60);
         }
@@ -233,7 +233,7 @@ namespace MoreFPS
             return n;
         }
 
-        static void Contenuto(string statistiche, string occlusione, Action avviaAB, bool abInCorso)
+        static void Contenuto(Action avviaAB, bool abInCorso)
         {
             if (GUI.Button(new Rect(finestra.width - Px(28), Px(4), Px(22), Px(19)), "x", stChiudi)) { Aperto = false; SincronizzaUui(); }
             scorrimento = GUILayout.BeginScrollView(scorrimento);

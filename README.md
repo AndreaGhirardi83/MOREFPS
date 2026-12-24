@@ -145,6 +145,14 @@ Revision 31 (24 December 2026): two checks made cheaper, same picture.
 - Visible roads: the segment was measured again at every frame before looking at the "seen a moment ago" memory; the
   memory is now looked at first. Both answers draw the road whole, so the order does not change the result.
 
+Revision 32 (24 December 2026): final touches.
+- The "too small" rule of roads and intersections and the lane skip, done for every segment at every frame, are about twice as
+  fast: the same operations on single numbers instead of calls to Unity's `Bounds` and `Vector3`, and the lane data of a network
+  found by index instead of in a dictionary. Same answers to the last bit (`tests/NetworkSizeCompare`).
+- Decals and IMT markings at or above the height of the camera skipped occlusion together with the size rule (whose formula
+  does not hold there): now only the size rule is skipped, so on a high road they too are hidden behind a building.
+- Ten leftovers of earlier revisions removed (fields and parameters nothing read, a loop that never ran). No other change.
+
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`
 - Data folder `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS\`: `shape_cache.bin` (shape cache, version 3),
@@ -167,6 +175,8 @@ game methods outside Unity's Mono crashes the process) and 8 million answers on 
 compared with the unpatched game method.
 `LargeBlockBoundsTest\` (revision 31, Mono, `large_block_bounds_test.exe <path of MoreFPS.dll>`): remembered bounds of the large blocks
 against a full walk over a random life of the squares; with `break` the rebuilds are not signalled and it must fail.
+`NetworkSizeCompare\` (revision 32, Mono, `network_size_compare.exe <path of MoreFPS.dll> <output file>`): size rules, lane skip and
+network boxes on a random city, every answer written bit by bit; run it on two builds and compare the files.
 They reference build-machine paths; adapt before use.
 
 ## License

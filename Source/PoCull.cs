@@ -88,7 +88,6 @@ namespace MoreFPS
             public ulong chiaveMesh, firma;
             public bool suolo, materialeOk;
             public Vector3 bmn, bmx;
-            public int posto = -1;
         }
 
         sealed class ByReference<T> : IEqualityComparer<T> where T : class
@@ -346,7 +345,7 @@ namespace MoreFPS
         static void Togli(ScanEntry v)
         {
             if (v.attivo && v.forma != null) Occlusion.PoOstacoloTolto(v.pos.x, v.pos.y, v.pos.z, v.forma.raggio + 1f);
-            v.attivo = false; v.posto = -1;
+            v.attivo = false;
             sporco = true;
         }
 
@@ -395,7 +394,7 @@ namespace MoreFPS
             }
             int[] ordine = Occlusion.PoPubblica(el, k);
             ScanEntry[] pv = new ScanEntry[ordine.Length];
-            for (int d = 0; d < ordine.Length; d++) { ScanEntry v = tmpVoci[ordine[d]]; v.posto = d; pv[d] = v; }
+            for (int d = 0; d < ordine.Length; d++) { ScanEntry v = tmpVoci[ordine[d]]; pv[d] = v; }
             postoVoce = pv;
             tmpVoci.Clear();
         }

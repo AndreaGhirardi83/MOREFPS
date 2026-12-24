@@ -542,26 +542,31 @@ namespace MoreFPS
                     long tc = InizioC();
                     if (daImt) imtValutate++; else decalValutate++;
                     float h = camPos.y - py;
-                    if (h < 0.5f) { FineC(tc); return true; }
-                    float dx = px - camPos.x, dz = pz - camPos.z;
-                    float dh2 = dx * dx + dz * dz;
-                    float d2 = dh2 + h * h;
-                    float lato = sx > sz ? sx : sz;
-                    float s = lato;
-                    if (Settings.DecalOrientate && !daImt && !RotazioneLibera && dh2 > 1f)
+                    bool vis = true;
+                    // [revision 32] at or above the camera the size formula does not hold: only the size part is skipped (before,
+                    // occlusion too, and a decal on a high road was drawn even behind a building)
+                    if (!(h < 0.5f))
                     {
-                        float inv = 1f / Mathf.Sqrt(dh2);
-                        float ux = dx * inv, uz = dz * inv;
-                        // [revision 13] sine and cosine from the Occlusion.SenCos table (exactly the same values
-                        // as Mathf.Sin / Mathf.Cos): they were two trigonometric functions for EVERY decal, at every frame
-                        float sa, ca;
-                        Occlusion.SenCos(angle, out sa, out ca);
-                        // rotation AngleAxis(angle, down): local z axis -> (-sin, cos), local x axis -> (cos, sin)
-                        float radiale = Mathf.Abs(sz * (-sa * ux + ca * uz)) + Mathf.Abs(sx * (ca * ux + sa * uz));
-                        s = Mathf.Max(radiale, 0.25f * lato);
+                        float dx = px - camPos.x, dz = pz - camPos.z;
+                        float dh2 = dx * dx + dz * dz;
+                        float d2 = dh2 + h * h;
+                        float lato = sx > sz ? sx : sz;
+                        float s = lato;
+                        if (Settings.DecalOrientate && !daImt && !RotazioneLibera && dh2 > 1f)
+                        {
+                            float inv = 1f / Mathf.Sqrt(dh2);
+                            float ux = dx * inv, uz = dz * inv;
+                            // [revision 13] sine and cosine from the Occlusion.SenCos table (exactly the same values
+                            // as Mathf.Sin / Mathf.Cos): they were two trigonometric functions for EVERY decal, at every frame
+                            float sa, ca;
+                            Occlusion.SenCos(angle, out sa, out ca);
+                            // rotation AngleAxis(angle, down): local z axis -> (-sin, cos), local x axis -> (cos, sin)
+                            float radiale = Mathf.Abs(sz * (-sa * ux + ca * uz)) + Mathf.Abs(sx * (ca * ux + sa * uz));
+                            s = Mathf.Max(radiale, 0.25f * lato);
+                        }
+                        float pixel = s * h / d2 * focale;
+                        vis = Decidi(px, py, pz, info.m_prefabDataIndex, pixel, Settings.SogliaDecal);
                     }
-                    float pixel = s * h / d2 * focale;
-                    bool vis = Decidi(px, py, pz, info.m_prefabDataIndex, pixel, Settings.SogliaDecal);
                     FineC(tc);
                     if (!vis) { if (daImt) imtScartate++; else decalScartate++; return false; }
                 }
@@ -720,17 +725,19 @@ namespace MoreFPS
                 Prepara(ci);
                 imtValutate++;
                 float h = camPos.y - position.y;
-                if (h < 0.5f) return true;
-                float dx = position.x - camPos.x, dz = position.z - camPos.z;
-                float d2 = dx * dx + dz * dz + h * h;
-                // [revision 13] absolute values and maximum written by hand (same numbers, five fewer calls per stripe)
-                float s1 = size.x < 0f ? -size.x : size.x, s2 = size.y < 0f ? -size.y : size.y, s3 = size.z < 0f ? -size.z : size.z;
-                float s23 = s2 > s3 ? s2 : s3;
-                float s = s1 > s23 ? s1 : s23;
-                if (s <= 0f) return true;
-                float pixel = s * h / d2 * focale;
-                bool vis = Decidi(position.x, position.y, position.z, 0x3FFF, pixel, Settings.SogliaImt);
-                if (!vis) { imtScartate++; return false; }
+                if (!(h < 0.5f))   // [revision 32] at or above the camera: as for decals, only the size part is skipped
+                {
+                    float dx = position.x - camPos.x, dz = position.z - camPos.z;
+                    float d2 = dx * dx + dz * dz + h * h;
+                    // [revision 13] absolute values and maximum written by hand (same numbers, five fewer calls per stripe)
+                    float s1 = size.x < 0f ? -size.x : size.x, s2 = size.y < 0f ? -size.y : size.y, s3 = size.z < 0f ? -size.z : size.z;
+                    float s23 = s2 > s3 ? s2 : s3;
+                    float s = s1 > s23 ? s1 : s23;
+                    if (s <= 0f) return true;
+                    float pixel = s * h / d2 * focale;
+                    bool vis = Decidi(position.x, position.y, position.z, 0x3FFF, pixel, Settings.SogliaImt);
+                    if (!vis) { imtScartate++; return false; }
+                }
             }
             // unknown rotation: the cube must contain the diagonal (with only the longest side a square
             // rotated by 45 degrees stuck out at the corners)
@@ -863,9 +870,12 @@ namespace MoreFPS
             public float maxDiametro, maxDecal;
             public bool effetti, vuota;
             public bool conforme;   // [revision 12] has props that follow the terrain (apparent height rule)
+            public NetInfo rete;    // [revision 32] the network it belongs to
         }
 
         static Dictionary<NetInfo, NetworkState> statiRete = new Dictionary<NetInfo, NetworkState>();
+        // [revision 32] the same objects by prefab index: no dictionary lookup for every segment at every frame
+        static NetworkState[] statiIdx = new NetworkState[65536];
         static int[] segFrame = new int[65536];
         static bool[] segSalta = new bool[65536];
         static bool[] segPrima = new bool[65536];
@@ -882,11 +892,20 @@ namespace MoreFPS
             st.vuota = false;
         }
 
+        static NetworkState Stato(NetInfo info, int idx)
+        {
+            NetworkState st = statiIdx[idx];
+            if (st != null && (object)st.rete == (object)info) return st;
+            st = Stato(info);
+            statiIdx[idx] = st;
+            return st;
+        }
+
         static NetworkState Stato(NetInfo info)
         {
             NetworkState st;
             if (statiRete.TryGetValue(info, out st)) return st;
-            st = new NetworkState { vuota = true };
+            st = new NetworkState { vuota = true, rete = info };
             try
             {
                 if (info.m_lanes != null)
@@ -917,10 +936,13 @@ namespace MoreFPS
 
         public static float SqrDistanza(Bounds b, Vector3 p)
         {
-            Vector3 mn = b.min, mx = b.max;
-            float dx = p.x < mn.x ? mn.x - p.x : (p.x > mx.x ? p.x - mx.x : 0f);
-            float dy = p.y < mn.y ? mn.y - p.y : (p.y > mx.y ? p.y - mx.y : 0f);
-            float dz = p.z < mn.z ? mn.z - p.z : (p.z > mx.z ? p.z - mx.z : 0f);
+            // [revision 32] Bounds.min / max written by hand (see Occlusion.ScatolaVera)
+            Vector3 c = b.center, e = b.extents;
+            float x0 = (float)(c.x - e.x), y0 = (float)(c.y - e.y), z0 = (float)(c.z - e.z);
+            float x1 = (float)(c.x + e.x), y1 = (float)(c.y + e.y), z1 = (float)(c.z + e.z);
+            float dx = p.x < x0 ? x0 - p.x : (p.x > x1 ? p.x - x1 : 0f);
+            float dy = p.y < y0 ? y0 - p.y : (p.y > y1 ? p.y - y1 : 0f);
+            float dz = p.z < z0 ? z0 - p.z : (p.z > z1 ? p.z - z1 : 0f);
             return dx * dx + dy * dy + dz * dz;
         }
 
@@ -931,16 +953,14 @@ namespace MoreFPS
             segFrame[id] = frameCache;
             bool salta = false;
             Bounds b = default(Bounds);
-            bool haBounds = false;
             try
             {
                 NetSegment[] buf = NetManager.instance.m_segments.m_buffer;
                 NetInfo info = buf[id].Info;
                 b = buf[id].m_bounds;
-                haBounds = true;
                 if (info != null)
                 {
-                    NetworkState st = Stato(info);
+                    NetworkState st = Stato(info, buf[id].m_infoIndex);
                     bool notte = SimulationManager.instance.m_isNightTime;
                     if (!st.vuota && !(st.effetti && notte))
                     {
@@ -991,6 +1011,7 @@ namespace MoreFPS
         public static void AzzeraCache()
         {
             statiRete.Clear();
+            Array.Clear(statiIdx, 0, statiIdx.Length);
             // [revision 13] (was scartatiDi.Clear())
             istBit = IST_BIT_MIN; istSposta = 64 - IST_BIT_MIN; ist = NuovaIst(IST_BIT_MIN); istScritture = 0;
         }
@@ -1329,7 +1350,7 @@ namespace MoreFPS
                     }
                 }
             }
-            Panel.Disegna(testoStat, Occlusion.Testo, AvviaAB, abFase >= 0);
+            Panel.Disegna(AvviaAB, abFase >= 0);
         }
 
         void OnDestroy() { if (abFase >= 0) { Settings.Attivo = Settings.AttivoPrimaProva; Settings.ProvaAB = false; abFase = -1; } Occlusion.Ferma(); }   // [revision 28] interrupted A/B test: restore the setting
