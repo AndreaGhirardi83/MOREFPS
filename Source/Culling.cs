@@ -5,7 +5,7 @@
 // - Hysteresis against flickering
 // - Intersection Marking Tool markings and props (ImtCull.cs)
 // - Exploratory measurement of occlusion culling (Occlusion.cs)
-// Keys: Ctrl+Shift+K on/off, Ctrl+Shift+L statistics, Ctrl+Shift+U occlusion measurement
+// Keys: Ctrl+Shift+K on/off, Ctrl+Shift+L statistics, Ctrl+Shift+Y occlusion measurement
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -125,7 +125,7 @@ namespace MoreFPS
                 }
                 catch (Exception) { }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("settings, reading", ex); }
         }
 
         static string Categorie()
@@ -170,7 +170,7 @@ namespace MoreFPS
                     "SkipDoubleBuildings=" + (SaltaDoppi ? "1" : "0") + "\n" +
                     "FastViewTest=" + (InquadraturaVeloce ? "1" : "0") + "\n" + Categorie());
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("settings, writing", ex); }
         }
     }
 
@@ -272,7 +272,7 @@ namespace MoreFPS
             Casella(ed, "Do not draw a second time the distant buildings already in the merged block of their square", Settings.SaltaDoppi, v => Settings.SaltaDoppi = v);
             Casella(ed, "Faster test of what is inside the view (same result)", Settings.InquadraturaVeloce, v => Settings.InquadraturaVeloce = v);   // [revision 30]
 
-            UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+U measure, Ctrl+Shift+J real");
+            UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+Y measure, Ctrl+Shift+J real");
             Casella(o, "Really hide objects covered by buildings", Settings.OcclusioneReale, v => Settings.OcclusioneReale = v);
             Cursore(o, "Unreadable models only - fallback occluder: footprint %", 50f, 100f, 5f, Settings.OstacoliPianta * 100f, v => Settings.OstacoliPianta = v / 100f);
             Cursore(o, "Unreadable models only - fallback occluder: height %", 50f, 100f, 5f, Settings.OstacoliAltezza * 100f, v => Settings.OstacoliAltezza = v / 100f);
@@ -301,6 +301,15 @@ namespace MoreFPS
             try { Debug.Log("[More FPS] " + cosa + (e != null ? ": " + e : "")); } catch (Exception) { }
         }
 
+        // [revision 33] errors after which the mod goes on by itself: they were silent. The first one of every place goes to the
+        // game log, the others do not (some places run thousands of times per frame). Any thread.
+        static readonly HashSet<string> giaScritti = new HashSet<string>();
+        public static void Una(string dove, Exception e)
+        {
+            lock (giaScritti) if (!giaScritti.Add(dove)) return;
+            Registra("error, the mod goes on (written once per city): " + dove, e);
+        }
+
         // [revision 23] in the editors (maps, assets, themes, scenarios) the mod does not start: it is made for gameplay
         static bool InEditor()
         {
@@ -316,6 +325,7 @@ namespace MoreFPS
         {
             if (go != null) return;
             if (InEditor()) { Registra("not started: editor mode", null); return; }
+            lock (giaScritti) giaScritti.Clear();
             go = new GameObject("MoreFPS");
             go.AddComponent<MoreFpsBehaviour>();
             Occlusion.AzzeraForme();
@@ -324,9 +334,11 @@ namespace MoreFPS
             Panel.RegistraUui();
             // real occlusion on (default): starts by itself on loading, no keys needed
             if (Settings.OcclusioneReale && !Occlusion.Attiva) { try { Occlusion.Avvia(); } catch (Exception e) { Registra("occlusion not started", e); } }
-            Registra("started. Harmony: " + Patch.HarmonyUsato + ", hooks: " + Patch.Agganciati
+            Registra("version " + Versione.Numero + " started. Harmony: " + Patch.HarmonyUsato + ", hooks: " + Patch.Agganciati
+                + (Patch.NonAgganciati.Length > 0 ? ", NOT hooked: " + Patch.NonAgganciati : "")
                 + (Patch.Errore.Length > 0 ? ", error: " + Patch.Errore : "")
                 + ". " + (Patch.StatoPo.Length > 0 ? Patch.StatoPo : "PO: -") + ". " + (Patch.StatoImt.Length > 0 ? Patch.StatoImt : "IMT: -")
+                + (Patch.StatoInquadratura.Length > 0 ? ". " + Patch.StatoInquadratura : "")
                 + ". Occlusion: " + (Occlusion.Attiva ? "on" : "off"), null);
         }
 
@@ -929,7 +941,7 @@ namespace MoreFPS
                         }
                     }
             }
-            catch (Exception) { st.effetti = true; } // when in doubt never skip
+            catch (Exception ex) { Loading.Una("lane data of a network", ex); st.effetti = true; } // when in doubt never skip
             statiRete[info] = st;
             return st;
         }
@@ -994,7 +1006,7 @@ namespace MoreFPS
                     }
                 }
             }
-            catch (Exception) { salta = false; }
+            catch (Exception ex) { Loading.Una("lanes of a road", ex); salta = false; }
             segSalta[id] = salta;
             segPrima[id] = salta;
             return salta;
@@ -1126,7 +1138,7 @@ namespace MoreFPS
                     c.x.ToString("0", ci), c.y.ToString("0", ci), c.z.ToString("0", ci) };
                 File.AppendAllText(f, string.Join(";", v) + "\n");
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("A/B file", ex); }
         }
 
         string Stato()
@@ -1137,7 +1149,7 @@ namespace MoreFPS
 
         void Start()
         {
-            Mostra("More FPS: " + Stato() + (Panel.UuiPresente ? " | MF button in Unified UI" : " | MF button on screen") + " | Ctrl+Shift+M panel", 30f);
+            Mostra("More FPS " + Versione.Numero + ": " + Stato() + (Panel.UuiPresente ? " | MF button in Unified UI" : " | MF button on screen") + " | Ctrl+Shift+M panel", 30f);
             inizioFinestra = Time.realtimeSinceStartup;
         }
 
@@ -1192,6 +1204,8 @@ namespace MoreFPS
         {
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            // [revision 33] all with Ctrl+Shift, on letters not found as a default Ctrl+Shift shortcut in the public sources of about 90
+            // mods: H, X and Y replace V and B (Intersection Marking Tool: paste, apply to the whole street) and U (Train ABS)
             if (ctrl && shift && Input.GetKeyDown(KeyCode.K) && abFase < 0)   // [revision 28] not during the A/B test
             {
                 Settings.Attivo = !Settings.Attivo;
@@ -1199,20 +1213,20 @@ namespace MoreFPS
                 Mostra("Culling " + (Settings.Attivo ? "ON" : "OFF") + " | " + Stato(), 6f);
             }
             if (ctrl && shift && Input.GetKeyDown(KeyCode.L)) Settings.Statistiche = !Settings.Statistiche;
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.V))
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.H))
             {
                 Occlusion.Sovrapposizione = !Occlusion.Sovrapposizione;
                 Mostra("Occlusion buffer over the game view: " + (Occlusion.Sovrapposizione ? "ON (red = terrain, blue = buildings, yellow = Procedural Objects)" : "off"), 4f);
             }
             if (Occlusion.Sovrapposizione) Occlusion.AggiornaAnteprime();
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.B)) AvviaAB();
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.X)) AvviaAB();
             if (ctrl && shift && Input.GetKeyDown(KeyCode.M)) Panel.Commuta();
             AvanzaAB();
             Panel.Aggiorna();
             // with no panel open, no OnGUI layout pass (it costs every frame)
             useGUILayout = Panel.Aperto;
             Panel.LayoutAttivo = useGUILayout;
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.U))
+            if (ctrl && shift && Input.GetKeyDown(KeyCode.Y))
             {
                 if (Occlusion.Attiva) Occlusion.Ferma(); else Occlusion.Avvia();
                 Mostra("Occlusion: " + (Occlusion.Attiva ? (Settings.OcclusioneReale ? "ON in REAL mode" : "measuring only (hides nothing)") : "off"), 5f);
@@ -1287,7 +1301,7 @@ namespace MoreFPS
                     c.x.ToString("0", ci), c.y.ToString("0", ci), c.z.ToString("0", ci) };
                 File.AppendAllText(fileStat, string.Join(";", v) + "\n");
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("statistics file", ex); }
         }
 
         static GUIStyle stile;
@@ -1417,7 +1431,7 @@ namespace MoreFPS
                 bloccoMin = ml.m_bounds.min; bloccoMax = ml.m_bounds.max;
                 saltaLod = true;
             }
-            catch (Exception) { saltaLod = false; }
+            catch (Exception ex) { Loading.Una("buildings already in a block", ex); saltaLod = false; }
         }
 
         public static void FinaleEdificio(bool __state) { saltaLod = __state; }
@@ -1432,7 +1446,7 @@ namespace MoreFPS
                 if ((object)info == null || cameraInfo == null || cameraInfo.CheckRenderDistance(instance.m_position, info.m_minLodDistance)) return true;
                 if (!DentroBlocco(instance.m_dataMatrix1, info.m_generatedInfo)) return true;
             }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("building model already in a block", ex); return true; }
             Saltati++;
             return false;
         }
@@ -1463,7 +1477,7 @@ namespace MoreFPS
                 if ((object)subInfo == null || cameraInfo == null || cameraInfo.CheckRenderDistance(instance.m_position, subInfo.m_minLodDistance)) return true;
                 if (!DentroBlocco(instance.m_dataMatrix1 * matrix, subInfo.m_generatedInfo)) return true;
             }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("building part already in a block", ex); return true; }
             Saltati++;
             return false;
         }

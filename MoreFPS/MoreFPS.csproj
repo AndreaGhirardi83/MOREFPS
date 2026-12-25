@@ -18,6 +18,7 @@
     <Compile Include="$(SourceDir)Inquadratura.cs" Link="Inquadratura.cs" />
     <Compile Include="$(SourceDir)Pannello.cs" Link="Pannello.cs" />
     <Compile Include="$(SourceDir)Patch.cs" Link="Patch.cs" />
+    <Compile Include="$(SourceDir)Versione.cs" Link="Versione.cs" />
   </ItemGroup>
   <!-- build order only: the integrations must exist before this project embeds them -->
   <ItemGroup>

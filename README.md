@@ -4,7 +4,7 @@ Cities: Skylines 1 mod that raises fps when the game is limited by the CPU's mai
 Former name: "Culling Intelligente". The binary is installed as
 `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\CullingIntelligente.dll`
 (old file name kept so the old copy is overwritten in place); the assembly is `MoreFPS`.
-`installed_dll_md5.txt` is the MD5 of the binary built from exactly these sources.
+`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: still revision 30, the later ones are not tried in game yet.
 
 ## What it does
 - **Size culling**: props, decals, IMT markings, trees, networks, shadows that are only a few pixels on screen
@@ -27,6 +27,7 @@ Former name: "Culling Intelligente". The binary is installed as
 | `Source\Occlusione.cs` | `Occlusion`: occluder collection, worker jobs, object tests, building shape analysis and disk cache |
 | `Source\Inquadratura.cs` | [revision 30] faster view test: prepared camera planes and the transpiler on `CameraInfo.Intersect` |
 | `Source\OmbraSuolo.cs` | [revision 29c] base of an object's shadow on the terrain (march along the light over a lower bound of the terrain), shared with `tests\ShadowBaseTest` |
+| `Source\Versione.cs` | [revision 33] version number, title and author |
 | `Source\OccCore.cs` | `OccCore` (software rasterizer, depth pyramid, tests) and `OccMesh` (voxel grid, visibility interior, box selection/growth/verification) |
 | `Source\PoCull.cs` | Procedural Objects integration → assembly `MoreFPS.PO` |
 | `Source\ImtCull.cs` | Intersection Marking Tool integration → assembly `MoreFPS.IMT` |
@@ -71,7 +72,7 @@ is missing); patches are applied when a city is loaded, only if `HarmonyHelper.I
 unloaded (`UnpatchAll` with this mod's id). The legacy `mcs` script does not handle the NuGet packages any more.
 
 Revision 27 (17 December 2026):
-- Occlusion overlay (Ctrl+Shift+V) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
+- Occlusion overlay (Ctrl+Shift+H since revision 33) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
   (A finer terrain rule along roads, revision 26, was tested in game and gave no measurable gain: not kept then; it
   comes back, made safe, in revision 28.)
 
@@ -152,6 +153,25 @@ Revision 32 (24 December 2026): final touches.
 - Decals and IMT markings at or above the height of the camera skipped occlusion together with the size rule (whose formula
   does not hold there): now only the size rule is skipped, so on a high road they too are hidden behind a building.
 - Ten leftovers of earlier revisions removed (fields and parameters nothing read, a loop that never ran). No other change.
+
+Revision 33 (25 December 2026): corrections for other PCs. What is hidden and how does not change.
+- `never_occluders.txt` was ignored in the first city loaded after the start of the game: it was read before the data folder was known.
+- Keys: V, B and U with Ctrl+Shift were also default shortcuts of Intersection Marking Tool (paste, apply to the whole street) and
+  Train ABS. They are now H (occlusion view), X (A/B test) and Y (measuring). J, K, L and M stay.
+- Version number (0.33), title and author in the dll, in the game log and in the title of the panel. The assembly version stays
+  0.0.0.0: the two integrations are compiled against it.
+- Errors after which the mod goes on by itself are written to the game log, once per place and per city; before they were silent.
+  The start line names the methods that could not be hooked.
+- The keys of a separate, unpublished mod removed from the panel.
+
+## Keys
+All with Ctrl+Shift: M panel, K culling on / off, L statistics, Y occlusion measuring, J really hide / measure only, X A/B test,
+H occlusion view.
+
+## Saved games
+The mod adds nothing to saved games and never changes the data the game saves. The only fields of the game it writes are
+`RenderGroup.m_layersRendered` and `RenderGroup.m_instanceMask`, which only say what was drawn in the last frame. It can be removed at any
+time: a city saved with it opens without it.
 
 ## Data written by the mod
 - Settings: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\MoreFPS.cfg`

@@ -208,7 +208,7 @@ namespace MoreFPS
             finestra.width = 430 * S;
             finestra.height = Mathf.Min(760f * S, Screen.height - finestra.y - 40f);
             GUI.color = Color.white;
-            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(avviaAB, abInCorso), "More FPS  -  Ctrl+Shift+M", stFinestra);
+            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(avviaAB, abInCorso), "More FPS " + Versione.Numero + "  -  Ctrl+Shift+M", stFinestra);
             finestra.x = Mathf.Clamp(finestra.x, 0, Screen.width - 60);
             finestra.y = Mathf.Clamp(finestra.y, 0, Screen.height - 60);
         }
@@ -320,13 +320,10 @@ namespace MoreFPS
                     "Ctrl+Shift+M   open / close this panel\n" +
                     "Ctrl+Shift+K   culling on / off\n" +
                     "Ctrl+Shift+L   on-screen statistics (also saved to file)\n" +
-                    "Ctrl+Shift+U   occlusion: measuring on / off\n" +
+                    "Ctrl+Shift+Y   occlusion: measuring on / off\n" +
                     "Ctrl+Shift+J   occlusion: really hide / measure only\n" +
-                    "Ctrl+Shift+B   automatic A/B test (camera still)\n" +
-                    "Ctrl+Shift+V   show the occlusion view over the game (red terrain, blue buildings, yellow PO)\n" +
-                    "\nSeparate mod CS1 Profiler:\n" +
-                    "Ctrl+Shift+P   basic measurement (20 s)\n" +
-                    "Ctrl+Shift+O   full measurement (20 s)", stTesto);
+                    "Ctrl+Shift+X   automatic A/B test (camera still)\n" +
+                    "Ctrl+Shift+H   show the occlusion view over the game (red terrain, blue buildings, yellow PO)", stTesto);
             }
 
             if (stat || !UuiPresente) Settings.PulsanteMF = Casella(Settings.PulsanteMF, "Show the MF button on screen (if Unified UI is missing)");

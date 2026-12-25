@@ -24,6 +24,14 @@ namespace MoreFPS
         public static string StatoCorsie = "";
         public static string StatoInquadratura = "";   // [revision 30]
 
+        // [revision 33] methods of the game (or of PO and IMT) that could not be hooked, for the start line in the game log:
+        // before, only a lower number of hooks told that a part of the mod was missing
+        public static string NonAgganciati = "";
+        static void NonAgganciato(string metodo, Exception e)
+        {
+            NonAgganciati += (NonAgganciati.Length > 0 ? ", " : "") + metodo + (e != null ? " (" + e.GetType().Name + ": " + Msg(e) + ")" : " (not found)");
+        }
+
         public static string HarmonyUsato = "not found";
 
         // [revision 25] Harmony is referenced directly (CitiesHarmony.API + CitiesHarmony.Harmony from NuGet, the
@@ -136,7 +144,7 @@ namespace MoreFPS
 
         public static void Applica()
         {
-            Agganciati = 0; Errore = ""; StatoImt = ""; StatoOmbre = ""; StatoCorsie = ""; StatoInquadratura = "";
+            Agganciati = 0; NonAgganciati = ""; Errore = ""; StatoImt = ""; StatoOmbre = ""; StatoCorsie = ""; StatoInquadratura = "";
             Cull.AzzeraCache();
             Occlusion.AgganciaTelecamere(true);   // [revision 8] draw time of the main camera
             // [revision 25] Harmony check through CitiesHarmony.API (the Workshop mod "Harmony" installed and enabled);
@@ -194,10 +202,10 @@ namespace MoreFPS
                 {
                     MethodInfo dm = typeof(Graphics).GetMethod("DrawMesh", BindingFlags.Public | BindingFlags.Static, null,
                         new Type[] { typeof(Mesh), typeof(Matrix4x4), typeof(Material), typeof(int), typeof(Camera), typeof(int), typeof(MaterialPropertyBlock), typeof(bool), typeof(bool), typeof(bool) }, null);
-                    if (dm == null) StatoOmbre = "shadows: DrawMesh not found";
+                    if (dm == null) { StatoOmbre = "shadows: DrawMesh not found"; NonAgganciato("Graphics.DrawMesh (matrix)", null); }
                     else { Aggancia(dm, HM(M(typeof(Cull), "PrefixDrawMesh"), 10000), null); StatoOmbre = "shadows ok"; }
                 }
-                catch (Exception e) { StatoOmbre = "shadows: " + Msg(e); }
+                catch (Exception e) { StatoOmbre = "shadows: " + Msg(e); NonAgganciato("Graphics.DrawMesh (matrix)", e); }
 
                 // near model of segments and intersections: Graphics.DrawMesh(Mesh, Vector3, Quaternion, Material, int, Camera, int,
                 // MaterialPropertyBlock, bool, bool, bool) (all overloads with position and rotation go through this one)
@@ -206,25 +214,26 @@ namespace MoreFPS
                     MethodInfo dmp = typeof(Graphics).GetMethod("DrawMesh", BindingFlags.Public | BindingFlags.Static, null,
                         new Type[] { typeof(Mesh), typeof(Vector3), typeof(Quaternion), typeof(Material), typeof(int), typeof(Camera), typeof(int), typeof(MaterialPropertyBlock), typeof(bool), typeof(bool), typeof(bool) }, null);
                     if (dmp != null) Aggancia(dmp, HM(M(typeof(Cull), "PrefixDrawMeshPos"), 10000), null);
+                    else NonAgganciato("Graphics.DrawMesh (position)", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("Graphics.DrawMesh (position)", e); }
 
                 // groups of LOD models: never drawn as "shadow only" or skipped because of the object that fills the group
                 foreach (Type tl in new Type[] { typeof(Building), typeof(PropInstance), typeof(TreeInstance), typeof(NetSegment), typeof(NetNode), typeof(Vehicle), typeof(CitizenInstance) })
                     foreach (MethodInfo ml in tl.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                     {
                         if (ml.Name != "RenderLod" && ml.Name != "RenderUndergroundLod") continue;
-                        try { Aggancia(ml, HM(M(typeof(Cull), "PrefixLod"), 10000), HM(M(typeof(Cull), "PostfixLod"), -10000)); } catch (Exception) { }
+                        try { Aggancia(ml, HM(M(typeof(Cull), "PrefixLod"), 10000), HM(M(typeof(Cull), "PostfixLod"), -10000)); } catch (Exception e) { NonAgganciato(tl.Name + "." + ml.Name, e); }
                     }
 
                 // lanes
                 try
                 {
                     MethodInfo nl = typeof(NetLane).GetMethod("RenderInstance", BindingFlags.Public | BindingFlags.Instance);
-                    if (nl == null) StatoCorsie = "lanes: method not found";
+                    if (nl == null) { StatoCorsie = "lanes: method not found"; NonAgganciato("NetLane.RenderInstance", null); }
                     else { Aggancia(nl, HM(M(typeof(Cull), "PrefixCorsia"), 10000), null); StatoCorsie = "lanes ok"; }
                 }
-                catch (Exception e) { StatoCorsie = "lanes: " + Msg(e); }
+                catch (Exception e) { StatoCorsie = "lanes: " + Msg(e); NonAgganciato("NetLane.RenderInstance", e); }
 
                 // buildings (only for the occlusion measurement)
                 try
@@ -232,8 +241,9 @@ namespace MoreFPS
                     MethodInfo br = typeof(Building).GetMethod("RenderInstance", BindingFlags.Public | BindingFlags.Instance, null,
                         new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(int) }, null);
                     if (br != null) Aggancia(br, HM(M(typeof(Occlusion), "PrefixEdificio"), 10000), HM(M(typeof(Occlusion), "PostfixSoloOmbra"), -10000));
+                    else NonAgganciato("Building.RenderInstance", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("Building.RenderInstance", e); }
 
                 // [revision 29] distant buildings already in the block of their square: LOD model not drawn twice
                 // (all four methods or nothing)
@@ -248,7 +258,7 @@ namespace MoreFPS
                         new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(Building).MakeByRefType(), typeof(BuildingInfo), typeof(RenderManager.Instance).MakeByRefType() }, null);
                     MethodInfo rs = typeof(BuildingAI).GetMethod("RenderMesh", BindingFlags.Public | BindingFlags.Static, null,
                         new Type[] { typeof(RenderManager.CameraInfo), typeof(Building).MakeByRefType(), typeof(BuildingInfo), typeof(BuildingInfoBase), typeof(Matrix4x4), typeof(RenderManager.Instance).MakeByRefType(), typeof(bool) }, null);
-                    if (eb == null || bi == null || rm == null || rs == null) Doppi.Stato = "off: game method not found";
+                    if (eb == null || bi == null || rm == null || rs == null) { Doppi.Stato = "off: game method not found"; NonAgganciato("buildings already in a block", null); }
                     else
                     {
                         Aggancia(rm, HM(M(typeof(Doppi), "PrefixModello"), 10000), null);
@@ -258,15 +268,16 @@ namespace MoreFPS
                         Doppi.Pronto = true;
                     }
                 }
-                catch (Exception e) { Doppi.Pronto = false; Doppi.Stato = "off: " + Msg(e); }
+                catch (Exception e) { Doppi.Pronto = false; Doppi.Stato = "off: " + Msg(e); NonAgganciato("buildings already in a block", e); }
 
                 // occlusion: the calculation starts as soon as the game sets the camera of the frame
                 try
                 {
                     MethodInfo uc = typeof(RenderManager).GetMethod("UpdateCameraInfo", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
                     if (uc != null) Aggancia(uc, null, HM(M(typeof(Occlusion), "PostfixCamera"), -10000));
+                    else NonAgganciato("RenderManager.UpdateCameraInfo", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("RenderManager.UpdateCameraInfo", e); }
 
                 // [revision 30] faster "inside the view" test: the two CameraInfo.Intersect methods get a quick answer at
                 // their start (Inquadratura.Transpiler, the game's code kept whole after it), the data are prepared after the
@@ -296,25 +307,29 @@ namespace MoreFPS
                 {
                     MethodInfo ns = typeof(NetSegment).GetMethod("RenderInstance", BindingFlags.Public | BindingFlags.Instance, null, new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(int) }, null);
                     if (ns != null) Aggancia(ns, HM(M(typeof(Occlusion), "PrefixSegmento"), 10000), HM(M(typeof(Occlusion), "PostfixSegmento"), -10000));
+                    else NonAgganciato("NetSegment.RenderInstance", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("NetSegment.RenderInstance", e); }
                 // distant blocks (LOD models merged per 384 m and about 2 km squares)
                 try
                 {
                     MethodInfo rg = typeof(RenderGroup).GetMethod("RenderMesh", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
                     if (rg != null) Aggancia(rg, HM(M(typeof(Occlusion), "PrefixGruppo"), 10000), HM(M(typeof(Occlusion), "PostfixBlocco"), -10000));
+                    else NonAgganciato("RenderGroup.RenderMesh", null);
                     MethodInfo mg = typeof(MegaRenderGroup).GetMethod("RenderMesh", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
                     if (mg != null) Aggancia(mg, HM(M(typeof(Occlusion), "PrefixMega"), 10000), HM(M(typeof(Occlusion), "PostfixBlocco"), -10000));
+                    else NonAgganciato("MegaRenderGroup.RenderMesh", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("RenderMesh of the distant blocks", e); }
                 // [revision 31] bounds of the large blocks remembered until the game rebuilds one of their squares
                 Occlusion.AzzeraMega(false);
                 try
                 {
                     MethodInfo um = typeof(RenderGroup).GetMethod("UpdateMesh", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance, null, new Type[] { typeof(RenderGroup.MeshLayer) }, null);
                     if (um != null) { Aggancia(um, HM(M(typeof(Occlusion), "PrefixAggiornaMesh"), 20000), null); Occlusion.AzzeraMega(true); }
+                    else NonAgganciato("RenderGroup.UpdateMesh", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("RenderGroup.UpdateMesh", e); }
                 // draw time of the game managers (for the automatic timed pause)
                 foreach (Type gt in new Type[] { typeof(BuildingManager), typeof(NetManager), typeof(PropManager), typeof(TreeManager), typeof(VehicleManager), typeof(CitizenManager) })
                 {
@@ -322,15 +337,16 @@ namespace MoreFPS
                     {
                         MethodInfo er = gt.GetMethod("EndRenderingImpl", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
                         if (er != null) Aggancia(er, HM(M(typeof(Occlusion), "PrefixGestore"), 20000), HM(M(typeof(Occlusion), "PostfixGestore"), -20000));
+                        else NonAgganciato(gt.Name + ".EndRenderingImpl", null);
                     }
-                    catch (Exception) { }
+                    catch (Exception e) { NonAgganciato(gt.Name + ".EndRenderingImpl", e); }
                 }
                 // whole areas: the game's 384 m squares skipped as a block if all their content is covered
                 try
                 {
                     MethodInfo rr = typeof(RenderGroup).GetMethod("Render", BindingFlags.Public | BindingFlags.Instance, null, new Type[] { typeof(RenderManager.CameraInfo) }, null);
                     MethodInfo ug = typeof(RenderManager).GetMethod("UpdateGroup", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new Type[] { typeof(int), typeof(int), typeof(int) }, null);
-                    if (rr == null || ug == null) { areeAgganciate = false; Occlusion.AreeAmmesse = false; Occlusion.StatoAree = "whole areas: off, game method not found"; }
+                    if (rr == null || ug == null) { areeAgganciate = false; Occlusion.AreeAmmesse = false; Occlusion.StatoAree = "whole areas: off, game method not found"; NonAgganciato("whole areas", null); }
                     else
                     {
                         Aggancia(ug, null, HM(M(typeof(Occlusion), "PostfixAggiornaGruppo"), 0));
@@ -339,33 +355,35 @@ namespace MoreFPS
                             typeof(BuildingManager).GetMethod("UpdateNotifications", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance),
                             typeof(NetManager).GetMethod("UpdateSegmentNotifications", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance),
                             typeof(NetManager).GetMethod("UpdateNodeNotifications", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) })
-                            if (nm != null) { try { AgganciaConFinale(nm, HM(M(typeof(Occlusion), "PrefixNotifiche"), 0), HM(M(typeof(Occlusion), "PostfixNotifiche"), 0)); } catch (Exception) { } }
+                            if (nm != null) { try { AgganciaConFinale(nm, HM(M(typeof(Occlusion), "PrefixNotifiche"), 0), HM(M(typeof(Occlusion), "PostfixNotifiche"), 0)); } catch (Exception ex) { NonAgganciato(nm.Name, ex); } }
                         Aggancia(rr, null, HM(M(typeof(Occlusion), "PostfixRenderGruppo"), -10000));
                         areeAgganciate = true;
                         ControllaAree();
                     }
                 }
-                catch (Exception e) { areeAgganciate = false; Occlusion.AreeAmmesse = false; Occlusion.StatoAree = "whole areas: off, " + Msg(e); }
+                catch (Exception e) { areeAgganciate = false; Occlusion.AreeAmmesse = false; Occlusion.StatoAree = "whole areas: off, " + Msg(e); NonAgganciato("whole areas", e); }
                 // terrain modified (final heights just recomputed by the game)
                 try
                 {
                     MethodInfo tu = typeof(TerrainManager).GetMethod("Managers_AfterTerrainUpdate", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
                     if (tu != null) Aggancia(tu, null, HM(M(typeof(Occlusion), "PostfixTerrenoModificato"), 0));
+                    else NonAgganciato("TerrainManager.Managers_AfterTerrainUpdate", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("TerrainManager.Managers_AfterTerrainUpdate", e); }
                 // terrain and water, in tiles
                 try
                 {
                     MethodInfo tp = typeof(TerrainPatch).GetMethod("RenderSubPatch", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
                     if (tp != null) Aggancia(tp, HM(M(typeof(Occlusion), "PrefixTerreno"), 10000), HM(M(typeof(Occlusion), "PostfixTerreno"), -10000));
+                    else NonAgganciato("TerrainPatch.RenderSubPatch", null);
                 }
-                catch (Exception) { }
+                catch (Exception e) { NonAgganciato("TerrainPatch.RenderSubPatch", e); }
                 // [revision 7] intersections, parked cars and vehicles: postfix that removes the small-shadow ticket
                 AgganciaSePossibile(typeof(NetNode), "RenderInstance", new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort), typeof(int) }, "PrefixNodo", "PostfixOggetto");
                 AgganciaSePossibile(typeof(VehicleParked), "RenderInstance", new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort) }, "PrefixParcheggiato", "PostfixOggetto");
                 AgganciaSePossibile(typeof(CitizenInstance), "RenderInstance", new Type[] { typeof(RenderManager.CameraInfo), typeof(ushort) }, "PrefixCittadino");
                 foreach (MethodInfo m in typeof(Vehicle).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
-                    if (m.Name == "RenderInstance" && m.GetParameters().Length > 10) { try { Aggancia(m, HM(M(typeof(Occlusion), "PrefixVeicolo"), 10000), HM(M(typeof(Occlusion), "PostfixOggetto"), -10000)); } catch (Exception) { } }
+                    if (m.Name == "RenderInstance" && m.GetParameters().Length > 10) { try { Aggancia(m, HM(M(typeof(Occlusion), "PrefixVeicolo"), 10000), HM(M(typeof(Occlusion), "PostfixOggetto"), -10000)); } catch (Exception e) { NonAgganciato("Vehicle.RenderInstance", e); } }
                 foreach (MethodInfo m in typeof(TreeInstance).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 {
                     if (m.Name != "RenderInstance") continue;
@@ -376,7 +394,7 @@ namespace MoreFPS
                         else if (p.Name == "position" && p.ParameterType == typeof(Vector3)) pos = true;
                         else if (p.Name == "scale" && p.ParameterType == typeof(float)) sc = true;
                     }
-                    if (inf && pos && sc) { try { Aggancia(m, HM(M(typeof(Occlusion), "PrefixAlbero"), 10000), HM(M(typeof(Occlusion), "PostfixAlbero"), -10000)); } catch (Exception) { } }
+                    if (inf && pos && sc) { try { Aggancia(m, HM(M(typeof(Occlusion), "PrefixAlbero"), 10000), HM(M(typeof(Occlusion), "PostfixAlbero"), -10000)); } catch (Exception e) { NonAgganciato("TreeInstance.RenderInstance", e); } }
                 }
 
                 // Procedural Objects
@@ -414,8 +432,9 @@ namespace MoreFPS
             {
                 MethodInfo m = t.GetMethod(nome, BindingFlags.Public | BindingFlags.Instance, null, parametri, null);
                 if (m != null) Aggancia(m, HM(M(typeof(Occlusion), prefix), 10000), postfix != null ? HM(M(typeof(Occlusion), postfix), -10000) : null);
+                else NonAgganciato(t.Name + "." + nome, null);
             }
-            catch (Exception) { }
+            catch (Exception e) { NonAgganciato(t.Name + "." + nome, e); }
         }
 
         public static string StatoPo = "";
@@ -511,7 +530,7 @@ namespace MoreFPS
                 MethodInfo rt = td != null ? td.GetMethod("RenderInstance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) : null;
                 if (rt != null) { Aggancia(rt, HM(MetodoIntegrazione(ic, "PrefixAlberoOmbra"), 10000), HM(MetodoIntegrazione(ic, "PostfixAlberoOmbra"), -10000)); esito.Add("tree shadows"); }
             }
-            catch (Exception) { }
+            catch (Exception e) { NonAgganciato("tree shadows of Intersection Marking Tool", e); }
             StatoImt = esito.Count > 0 ? "IMT: " + string.Join(" + ", esito.ToArray()) : "IMT: no method found (different version?)";
         }
 
@@ -523,7 +542,7 @@ namespace MoreFPS
             Inquadratura.Pronta = null;   // [revision 30] the original Intersect code from now on, also before the patches go
             if (!harmonyCreato) return;
             try { Smonta(); }
-            catch (Exception) { }
+            catch (Exception e) { Loading.Registra("hooks not removed", e); }
             Cull.SenzaOmbra = false;
             Occlusion.AzzeraOmbre();
         }

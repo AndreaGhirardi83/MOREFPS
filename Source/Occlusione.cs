@@ -60,7 +60,7 @@ namespace MoreFPS
         static float[][] pirMinL, pirMinS;     // minimum pyramids (to say "visible" right away)
         static int[] livW, livH;
         static float[][] privati;              // a complete buffer per core (phase 1)
-        // [revision 27] overlay by occluder type (Ctrl+Shift+V), only while it is on: each core keeps a copy of its buffer
+        // [revision 27] overlay by occluder type (Ctrl+Shift+H), only while it is on: each core keeps a copy of its buffer
         // after the buildings and one after the Procedural Objects; the merge says, pixel by pixel, which of the three
         // (terrain, building, PO) is the closest. tipoL/tipoS: 0 empty, 1 terrain, 2 building, 3 PO (reading / writing, as the pyramids)
         static float[][] privEdi, privOgg, jPrivEdi, jPrivOgg;
@@ -334,7 +334,7 @@ namespace MoreFPS
             // [revision 30] camera data changed by another mod after the game: the quick view test prepares them again
             // (before the clock reading: not part of the measured manager time)
             try { Inquadratura.Controlla(RenderManager.instance.CurrentCameraInfo); }
-            catch (Exception) { Inquadratura.Pronta = null; }
+            catch (Exception ex) { Loading.Una("view test (before)", ex); Inquadratura.Pronta = null; }
             __state = Stopwatch.GetTimestamp(); dentroGestore = true;
         }
 
@@ -346,7 +346,7 @@ namespace MoreFPS
         public static void PostfixInquadratura()
         {
             try { Inquadratura.Prepara(RenderManager.instance.CurrentCameraInfo); }
-            catch (Exception) { Inquadratura.Pronta = null; }
+            catch (Exception ex) { Loading.Una("view test (after the camera)", ex); Inquadratura.Pronta = null; }
         }
         public static void PostfixGestore(long __state) { tGestF += Stopwatch.GetTimestamp() - __state; dentroGestore = false; }
 
@@ -476,7 +476,7 @@ namespace MoreFPS
                 Directory.CreateDirectory(c);
                 cartellaMod = c;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("data folder", ex); }
             letturaValida = false;
             scartaLavoroVecchio = inCorso;   // [revision 28] a job still in flight from before Ferma must not be read
             cameraFermaPrima = false; framePrima = -1;
@@ -863,7 +863,7 @@ namespace MoreFPS
                     RenderManager.CameraInfo cic = RenderManager.instance.CurrentCameraInfo;
                     if (cic != null) { camMisura = cic.m_camera; DecidiPausaCull(fc, cic.m_camera); }
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.Una("automatic pause", ex); }
             }
             if (!Attiva) return;
             try
@@ -896,7 +896,7 @@ namespace MoreFPS
                 AvviaLavoro(ci.m_camera, f, true);
                 ultimoFrameAttivo = f;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("start of the occlusion calculation", ex); }
         }
 
         // Tolerances for "still camera": 5 mm and 0.2 thousandths of a radian. With 5 cm / 0.06 degrees, the tail of a
@@ -1255,7 +1255,7 @@ namespace MoreFPS
                 ombraX = dir.x * k; ombraZ = dir.z * k;
                 ombreAttive = true;
             }
-            catch (Exception) { ombreAttive = false; ombreIgnote = true; }   // [revision 28] unknown = conservative
+            catch (Exception ex) { Loading.Una("light direction", ex); ombreAttive = false; ombreIgnote = true; }   // [revision 28] unknown = conservative
         }
 
         // [revision 4] simulation paused: citizens and vehicles are still, so with a still camera the memories
@@ -1298,7 +1298,7 @@ namespace MoreFPS
                     idx = richieste.Dequeue();
                 }
                 try { PreparaAnalisi(idx); }
-                catch (Exception) { infoOcc[idx] = VUOTO; }
+                catch (Exception ex) { Loading.Una("building shape, reading", ex); infoOcc[idx] = VUOTO; }
             }
         }
 
@@ -1450,8 +1450,11 @@ namespace MoreFPS
         {
             try
             {
-                if (cartellaMod == null) return;
-                string f = Path.Combine(cartellaMod, "never_occluders.txt");
+                // [revision 33] the folder is asked for here: in the first city after the start of the game this runs before Avvia
+                // has set cartellaMod, and the list was ignored
+                string c = Settings.CartellaDati();
+                Directory.CreateDirectory(c);
+                string f = Path.Combine(c, "never_occluders.txt");
                 if (!File.Exists(f))
                     File.WriteAllText(f, "# More FPS: assets that must never hide what is behind them.\n# One name (or part of a name) per line, case-insensitive. Lines starting with # are ignored.\n# Applies to buildings and Procedural Objects from the next city load.\n");
                 List<string> l = new List<string>();
@@ -1462,7 +1465,7 @@ namespace MoreFPS
                 }
                 maiOstacoli = l.ToArray();
             }
-            catch (Exception) { maiOstacoli = new string[0]; }
+            catch (Exception ex) { Loading.Una("never_occluders.txt", ex); maiOstacoli = new string[0]; }
         }
         public static bool MaiOstacolo(string nome)
         {
@@ -1631,13 +1634,13 @@ namespace MoreFPS
                     {
                         Interlocked.Increment(ref inAnalisiPo);
                         try { AnalizzaPo(ap); }
-                        catch (Exception) { ap.f.sc = null; ap.f.stato = 1; }
+                        catch (Exception ex) { Loading.Una("Procedural Object shape", ex); ap.f.sc = null; ap.f.stato = 1; }
                         finally { Interlocked.Decrement(ref inAnalisiPo); }
                         continue;
                     }
                     Interlocked.Increment(ref inAnalisi);
                     try { Analizza(a); }
-                    catch (Exception) { lock (richieste) if (a.gen == genForme) infoOcc[a.idx] = VUOTO; }
+                    catch (Exception ex) { Loading.Una("building shape", ex); lock (richieste) if (a.gen == genForme) infoOcc[a.idx] = VUOTO; }
                     finally { Interlocked.Decrement(ref inAnalisi); }
                 }
             }
@@ -1832,7 +1835,7 @@ namespace MoreFPS
                     if (File.Exists(f) && new FileInfo(f).Length != buoni)
                         using (FileStream fs = new FileStream(f, FileMode.Open, FileAccess.Write)) fs.SetLength(buoni);
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.Una("shape cache, reading", ex); }
                 // [revision 24] the file is written only by appending at the end: shapes from old versions of the method (and any
                 // duplicates) stayed forever. If there are any, the file is rewritten with only the valid shapes.
                 if (vecchi > 0) RiscriviMemoria(f);
@@ -1856,7 +1859,7 @@ namespace MoreFPS
                 File.Delete(f);
                 File.Move(tmp, f);
             }
-            catch (Exception) { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { } }
+            catch (Exception ex) { Loading.Una("shape cache, rewriting", ex); try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { } }
         }
 
         static bool LeggiMemoria(ulong h, OccInfo oi)
@@ -1913,7 +1916,7 @@ namespace MoreFPS
                     ScriviScatole(w, vic); ScriviScatole(w, lon);
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("shape cache, writing", ex); }
         }
         static void ScriviScatole(BinaryWriter w, float[] a)
         {
@@ -2468,7 +2471,7 @@ namespace MoreFPS
                 AreeTerreno(heightArea);
                 AreeTerreno(surfaceArea);
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("terrain changed", ex); }
         }
 
         static void AreeTerreno(TerrainArea a)
@@ -2592,7 +2595,7 @@ namespace MoreFPS
                     }
                     Thread.Sleep(2);
                 }
-                catch (Exception) { Thread.Sleep(50); }
+                catch (Exception ex) { Loading.Una("terrain thread", ex); Thread.Sleep(50); }
             }
         }
 
@@ -2758,7 +2761,7 @@ namespace MoreFPS
                             for (int z = Interlocked.Increment(ref rigaPo) - 1; z < NG; z = Interlocked.Increment(ref rigaPo) - 1)
                                 scatole += PoRiga(ist, fl, z, m, d, w, h, L, angoli, cx, cy, cz, ref poDisegnati);
                     }
-                    catch (Exception) { }
+                    catch (Exception ex) { Loading.Una("occlusion core, Procedural Objects", ex); }
                     if (jTipi) Array.Copy(d, jPrivOgg[indice], d.Length);   // [revision 27] overlay by type: buildings + PO
                     t2p = Stopwatch.GetTimestamp();
                     // terrain
@@ -2820,7 +2823,7 @@ namespace MoreFPS
                         }
                     }
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.Una("occlusion core, drawing", ex); }
                 t3 = Stopwatch.GetTimestamp();
                 if (t2 < t1) t2 = t1;   // error before the end of buildings
                 if (t2p < t2) t2p = t2; // error before the end of Procedural Objects
@@ -2860,7 +2863,7 @@ namespace MoreFPS
                     for (int l = 1; l <= livPar; l++)
                         OccCore.PiramideRighe(pirS, pirMinS, livW, livH, l, y0 >> l, y1 == h ? livH[l] : (y1 >> l));
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.Una("occlusion core, pyramid", ex); }
                 // [revision 27] overlay by type: who is the closest in every pixel of the band (only while the overlay is on;
                 // after the pyramid and in its own try: an error here can only spoil the overlay)
                 if (jTipi)
@@ -2885,7 +2888,7 @@ namespace MoreFPS
                 if (Interlocked.Decrement(ref fase2) == 0)
                 {
                     long t5 = Stopwatch.GetTimestamp();
-                    try { for (int l = livPar + 1; l < pirS.Length; l++) OccCore.PiramideRighe(pirS, pirMinS, livW, livH, l, 0, livH[l]); } catch (Exception) { }
+                    try { for (int l = livPar + 1; l < pirS.Length; l++) OccCore.PiramideRighe(pirS, pirMinS, livW, livH, l, 0, livH[l]); } catch (Exception ex) { Loading.Una("occlusion core, last levels", ex); }
                     Interlocked.Add(ref rtPiramide, Stopwatch.GetTimestamp() - t5);
                     int sc = 0, po = 0, pd = 0;
                     for (int k = 0; k < n; k++) { sc += scatoleCore[k]; po += poligoniCore[k]; pd += poCore[k]; }
@@ -3079,6 +3082,7 @@ namespace MoreFPS
             PoScansione = null; PoLavoro = null;
             PoSpegni();
             PoStato = "PO occluders off (error: " + e.GetType().Name + ")";
+            Loading.Una("Procedural Objects as occluders, now off", e);
         }
 
         // [revision 10] city closed (Loading.Ferma): the PO part lets go of the city objects and
@@ -3087,7 +3091,7 @@ namespace MoreFPS
         {
             Azione p = PoPulizia;
             PoScansione = null; PoLavoro = null; PoPulizia = null;
-            if (p != null) { try { p(); } catch (Exception) { } }
+            if (p != null) { try { p(); } catch (Exception ex) { Loading.Una("Procedural Objects, city closed", ex); } }
             PoSpegni();
             jPo = PO_VUOTA; jPoFlag = new byte[0];   // (the cores are stopped or are finishing with their local copy)
         }
@@ -4085,7 +4089,7 @@ namespace MoreFPS
                 }
                 giroRiserva = -1;
             }
-            catch (Exception) { giroRiserva = -1; }
+            catch (Exception ex) { Loading.Una("terrain reserve", ex); giroRiserva = -1; }
         }
 
         // new city: the reserve grid belongs to the previous map
@@ -4131,7 +4135,7 @@ namespace MoreFPS
                     AbbassaFondo(y);
                 }
             }
-            catch (Exception) { }   // what was read so far counts; the occluder and the reserve grid add the rest
+            catch (Exception ex) { Loading.Una("lowest building", ex); }   // what was read so far counts; the occluder and the reserve grid add the rest
         }
 
         struct SuoloGioco : ISuolo
@@ -4320,8 +4324,9 @@ namespace MoreFPS
             long t0 = Stopwatch.GetTimestamp();
             bool avevaValori = suoloOk[k];
             try { if (CalcolaRiserva(i, j, k, g, avevaValori)) SegnaAbbasso(i, j, i, j); }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Loading.Una("terrain reserve, cell", ex);
                 // unreadable: unknown for the whole cell
                 for (int n = 0; n < 16; n++) suoloFine[(j * 4 + (n >> 2)) * FG + i * 4 + (n & 3)] = float.NegativeInfinity;
                 suolo64[k] = float.NegativeInfinity;
@@ -4598,7 +4603,7 @@ namespace MoreFPS
                     bool ok = false;
                     // [revision 5] the cell rectangle goes through all the segments of the cell: no memory of the current segment
                     int memoPrima = memoPer; memoPer = 0;
-                    try { ok = CalcolaContenuto(ci, cj, 1, -1, out n); } catch (Exception) { ok = false; n = 0; }
+                    try { ok = CalcolaContenuto(ci, cj, 1, -1, out n); } catch (Exception ex) { Loading.Una("content of a cell", ex); ok = false; n = 0; }
                     memoPer = memoPrima;
                     ticksAreeFrame += Stopwatch.GetTimestamp() - tc;
                     int k0 = c * 6;
@@ -5362,8 +5367,9 @@ namespace MoreFPS
                     }
                 l.distProp = info.m_maxPropDistance;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Loading.Una("building bounds", ex);
                 mn -= Vector3.one * 20f; mx += Vector3.one * 20f; l.luci = true; l.particelle = true;
                 l.haProp = false; l.distProp = float.MaxValue;
             }
@@ -5406,7 +5412,7 @@ namespace MoreFPS
                         foreach (PropInfo.Effect e in pi.m_effects) Classifica(e.m_effect, t, 0);
                     else t.particelle = true;
                 }
-                catch (Exception) { t.luci = true; t.particelle = true; }
+                catch (Exception ex) { Loading.Una("prop effects", ex); t.luci = true; t.particelle = true; }
                 if (conIdx) effettiIdx[pidx] = t; else effettiProp[pi] = t;
             }
             if (t.luci) luci = true;
@@ -5517,7 +5523,7 @@ namespace MoreFPS
                 if (salta) return false;
                 if (so) SoloOmbraAttiva = true;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("buildings", ex); }
             return true;
         }
 
@@ -5608,7 +5614,7 @@ namespace MoreFPS
                 float fuoriZ = lu - info.m_segmentLength * 0.5f;
                 if (fuoriZ > 0.01f) l.extraLato += 2f * fuoriZ;
             }
-            catch (Exception) { l.alto = 20f; l.rag = 10f; l.luci = true; l.particelle = true; l.distProp = float.MaxValue; l.haMesh = false; }
+            catch (Exception ex) { Loading.Una("network limits", ex); l.alto = 20f; l.rag = 10f; l.luci = true; l.particelle = true; l.distProp = float.MaxValue; l.haMesh = false; }
             // Network Skins can add trees and street lights that are not visible here
             if (skinsPresenti < 0)
             {
@@ -5760,7 +5766,7 @@ namespace MoreFPS
                 c.x = (float)(mn.x + e.x); c.y = (float)(mn.y + e.y); c.z = (float)(mn.z + e.z);
                 b.extents = e; b.center = c;
             }
-            catch (Exception) { b.Expand(new Vector3(20f, 80f, 20f)); alto = Mathf.Max(alto, 40f); rag += 10f; }
+            catch (Exception ex) { Loading.Una("road box", ex); b.Expand(new Vector3(20f, 80f, 20f)); alto = Mathf.Max(alto, 40f); rag += 10f; }
             if (seg == memoPer && seg != 0) { memoB = b; memoSup = superficieSu; memoAlto = alto; memoRag = rag; memoOk = true; }
             return b;
         }
@@ -5887,7 +5893,7 @@ namespace MoreFPS
                 }
                 if (!float.IsNaN(lo + hi) && !float.IsInfinity(lo + hi)) { giu = lo; su = hi; }
             }
-            catch (Exception) { giu = float.NaN; su = float.NaN; }
+            catch (Exception ex) { Loading.Una("intersection heights", ex); giu = float.NaN; su = float.NaN; }
             nodoGiu[id] = giu; nodoSu[id] = su;
             nodoLim[2 * id] = b0.center; nodoLim[2 * id + 1] = b0.extents;   // [revision 13]
             nodoFrame[id] = frameCorrente; nodoPronto[id] = true;
@@ -5939,7 +5945,7 @@ namespace MoreFPS
                     AggiunteSegmento(sg, senzaAlberi, supGiu, supSu, ref mn, ref mx, ref na, ref nr);
                 }
             }
-            catch (Exception) { mn.y -= 20f; mx.y += 30f; }
+            catch (Exception ex) { Loading.Una("road additions", ex); mn.y -= 20f; mx.y += 30f; }
             b.SetMinMax(mn, mx);
             return b;
         }
@@ -6349,7 +6355,7 @@ namespace MoreFPS
                     if (r == 1) { SoloCorsieAttiva = true; superficiNascoste++; }
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("roads", ex); }
             finally { memoPer = 0; memoOk = false; memoTqOk = false; }
             return true;
         }
@@ -6384,7 +6390,7 @@ namespace MoreFPS
                 // a visible child inside a "shadow only" parent goes back to being drawn normally
                 SoloOmbraAttiva = so;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("terrain tiles", ex); }
             return true;
         }
 
@@ -6418,7 +6424,7 @@ namespace MoreFPS
                 for (uint i = 0; i < PrefabCollection<PropInfo>.LoadedCount(); i++) { PropInfo x = PrefabCollection<PropInfo>.GetLoaded(i); if (x != null && x.m_prefabDataLayer >= 0 && x.m_prefabDataLayer < 32) ok[x.m_prefabDataLayer] = true; }
                 for (uint i = 0; i < PrefabCollection<TreeInfo>.LoadedCount(); i++) { TreeInfo x = PrefabCollection<TreeInfo>.GetLoaded(i); if (x != null && x.m_prefabDataLayer >= 0 && x.m_prefabDataLayer < 32) ok[x.m_prefabDataLayer] = true; }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("layers", ex); }
             // covered problem icons are hidden (like objects); never arrows and lights
             try { int l = NotificationManager.instance.m_notificationLayer; if (l >= 0 && l < 32) ok[l] = true; } catch (Exception) { }
             try { int l = NetManager.instance.m_arrowLayer; if (l >= 0 && l < 32) ok[l] = false; } catch (Exception) { }
@@ -6826,7 +6832,7 @@ namespace MoreFPS
                 if (ticksRetiFrame > Stopwatch.Frequency / 1000) return;
                 long tc = Stopwatch.GetTimestamp();
                 bool ok;
-                try { ok = CalcolaSezioni(gx, gz, g); } catch (Exception) { ok = false; }
+                try { ok = CalcolaSezioni(gx, gz, g); } catch (Exception ex) { Loading.Una("distant roads of an area", ex); ok = false; }
                 ticksRetiFrame += Stopwatch.GetTimestamp() - tc;
                 if (!ok) { for (int k = 0; k < 32; k++) sezGruppo[g * 32 + k] = float.MaxValue; }
                 sezVer[g] = ver;
@@ -6859,7 +6865,7 @@ namespace MoreFPS
         {
             if (__result && __instance != null)
             {
-                try { RetiLontane(__instance); } catch (Exception) { }
+                try { RetiLontane(__instance); } catch (Exception ex) { Loading.Una("distant roads", ex); }
             }
             if (!__result || !Attiva || !Settings.Attivo || !AreeAmmesse || __instance == null) return;
             try
@@ -6878,7 +6884,7 @@ namespace MoreFPS
                     if (ticksAreeFrame > Stopwatch.Frequency / 500) return;
                     long tc = Stopwatch.GetTimestamp();
                     bool ok = false;
-                    try { ok = CalcolaArea(gx, gz); } catch (Exception) { ok = false; }
+                    try { ok = CalcolaArea(gx, gz); } catch (Exception ex) { Loading.Una("content of an area", ex); ok = false; }
                     ticksAreeFrame += Stopwatch.GetTimestamp() - tc;
                     if (!ok)
                     {
@@ -6939,7 +6945,7 @@ namespace MoreFPS
                 __instance.m_instanceMask = 0;
                 __result = false;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("whole areas", ex); }
         }
         static long oggettiAree, areeVicine, areeVicineNascoste;
 
@@ -6948,7 +6954,7 @@ namespace MoreFPS
             __state = SoloOmbraAttiva;
             if (!Attiva || !Settings.Attivo || layer == null) return true;
             try { return !Blocco(layer.m_bounds.min, layer.m_bounds.max, layer.m_shadows, layer.m_layer); }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("distant blocks", ex); return true; }
         }
 
         // [revision 31] bounds of the large blocks, remembered. Before, every large block drawn walked the layer lists of its 25
@@ -7027,7 +7033,7 @@ namespace MoreFPS
                 if (!ConfiniMega(RenderManager.instance.m_groups, __instance.m_x, __instance.m_z, layer.m_layer, out mn, out mx)) return true;
                 return !Blocco(mn, mx, layer.m_shadows, layer.m_layer);
             }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("large distant blocks", ex); return true; }
         }
 
         public static void PostfixBlocco(bool __state) { SoloOmbraAttiva = __state; }
@@ -7062,7 +7068,7 @@ namespace MoreFPS
                 if (!Attiva) return true;
                 return !Rete(CAT_NODI, 3, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex);
             }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("intersections", ex); return true; }
         }
 
         // ---- moving vehicles: no cache; at night the headlights light up to ~30 m
@@ -7106,7 +7112,7 @@ namespace MoreFPS
                 ScatolaVeicolo(info, out mn, out mx);
                 return !NascondiScatola(CAT_VEICOLI, position, rotation, mn, mx, true, notte ? LUCE : 0f, simFerma, false);
             }
-            catch (Exception) { return true; }
+            catch (Exception ex) { Loading.Una("vehicles", ex); return true; }
         }
 
         public static bool PrefixParcheggiato(ref VehicleParked __instance, RenderManager.CameraInfo cameraInfo, ushort parkedVehicleID, ref bool __result)
@@ -7130,7 +7136,7 @@ namespace MoreFPS
                     return false;
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("parked cars", ex); }
             return true;
         }
 
@@ -7154,7 +7160,7 @@ namespace MoreFPS
                 if ((object)ci != null) { rr = Mathf.Max(0.6f, ci.m_radius * 1.5f + 0.3f); hh = Mathf.Max(1f, ci.m_height) + 0.3f; }
                 if (NascondiScatolaDritta(CAT_CITTADINI, p, new Vector3(-rr, -0.2f, -rr), new Vector3(rr, hh, rr), true, 0f, simFerma, false)) return false;
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("citizens", ex); }
             return true;
         }
 
@@ -7325,7 +7331,7 @@ namespace MoreFPS
                 omFotAttivi++;
                 OmbreAttive = true;
             }
-            catch (Exception) { OmbreAttive = false; }
+            catch (Exception ex) { Loading.Una("small shadows, frame", ex); OmbreAttive = false; }
         }
 
         static float AllungamentoPendio(float dx, float dy, float dz)
@@ -7580,7 +7586,7 @@ namespace MoreFPS
                 {
                     ombFigStato = 1;
                     if (OmbraLontana(x, y, z)) return false;
-                    try { if (ombFig == 1 ? FigAlbero() : FigProp()) ombFigStato = 2; } catch (Exception) { }
+                    try { if (ombFig == 1 ? FigAlbero() : FigProp()) ombFigStato = 2; } catch (Exception ex) { Loading.Una("small shadows, props and trees", ex); }
                 }
                 return ombFigStato == 2;
             }
@@ -7604,7 +7610,7 @@ namespace MoreFPS
                     }
                     if (r) ombOggStato = 2;
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.Una("small shadows, objects", ex); }
             }
             return ombOggStato == 2;
         }
@@ -7637,7 +7643,7 @@ namespace MoreFPS
                 float px = position.x, py = position.y, pz = position.z;
                 return OmbraPiccola(CAT_PO, ChiaveOmbraPos(CAT_PO, px, py, pz), px, py, pz, Mathf.Sqrt(hx * hx + hy * hy + hz * hz) * s, py + su, py + giu, true, px, pz);
             }
-            catch (Exception) { return false; }
+            catch (Exception ex) { Loading.Una("small shadows, Procedural Objects", ex); return false; }
         }
 
         public static void PostfixOggetto() { ombOgg = 0; }
@@ -7682,7 +7688,7 @@ namespace MoreFPS
         static int secondiAree;
         public static void ChiudiSecondo(float fotogrammi, bool registra)
         {
-            if (++secondiAree >= 10) { secondiAree = 0; try { Patch.ControllaAree(); } catch (Exception) { } }
+            if (++secondiAree >= 10) { secondiAree = 0; try { Patch.ControllaAree(); } catch (Exception ex) { Loading.Una("other mods on areas", ex); } }
             if (!Attiva) { Testo = ""; return; }
             double msRaster = rasterFatti > 0 ? ticksRaster * 1000.0 / Stopwatch.Frequency / rasterFatti : 0;
             double msTest = Math.Max(0L, ticksTest) * 1000.0 / Stopwatch.Frequency / Math.Max(1f, fotogrammi);
@@ -7778,7 +7784,7 @@ namespace MoreFPS
                     frameElenco = FotogrammaRender() + 3;
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("statistics, second", ex); }
             Azzera();
             Interlocked.Exchange(ref ticksRaster, 0); Interlocked.Exchange(ref rasterFatti, 0);
             Interlocked.Exchange(ref rtPulizia, 0); Interlocked.Exchange(ref rtEdifici, 0); Interlocked.Exchange(ref rtTerreno, 0); Interlocked.Exchange(ref rtFusione, 0); Interlocked.Exchange(ref rtPo, 0);
@@ -7789,7 +7795,7 @@ namespace MoreFPS
 
         // buffer preview: gray = something that occludes (light near, dark far; the buffer contains the depth
         // along the camera axis, in meters), black = empty.
-        // Overlay (Ctrl+Shift+V): the same buffer full screen over the game, transparent where it occludes (red terrain,
+        // Overlay (Ctrl+Shift+H): the same buffer full screen over the game, transparent where it occludes (red terrain,
         // blue buildings, yellow Procedural Objects [revision 27]), to check that the occlusion view matches the game view.
         public static bool Sovrapposizione;
         public static Texture2D AnteprimaSopra;
@@ -7919,7 +7925,7 @@ namespace MoreFPS
                     + ";" + PoRegistrati.ToString(ci) + ";" + PoInBuffer.ToString(ci) + ";" + PoCandidati.ToString(ci) + ";" + (PoInAttesa + PoCodaForme()).ToString(ci);
                 File.AppendAllText(fileOcc, r + "\n");
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("occlusion log file", ex); }
         }
     }
     // ==== [revision 8] ESTIMATE-START (numbers only, no Unity: the same class can be tested outside the game)

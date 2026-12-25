@@ -42,7 +42,7 @@ namespace MoreFPS
                 // PO draws right after, with Graphics.DrawMesh(mesh, position, rotation, ...)
                 if (ombre) Occlusion.OmbraPoPrepara(mesh, obj.m_position, b.min, b.max, sc);
             }
-            catch (Exception) { }
+            catch (Exception ex) { Loading.Una("Procedural Objects", ex); }
         }
 
         // ================================================================== [revision 9] LARGE POs AS OCCLUDERS
@@ -415,7 +415,7 @@ namespace MoreFPS
                     ScanEntry v = guardate[i];
                     if (v.stato != ST_FERMO || contatore - v.fermoDa < FERMO_PER) continue;
                     try { Verifica(v); }
-                    catch (Exception) { v.stato = ST_NIENTE; v.forma = null; }
+                    catch (Exception ex) { Loading.Una("Procedural Object, check", ex); v.stato = ST_NIENTE; v.forma = null; }
                     if (Stopwatch.GetTimestamp() > limite) return;
                 }
             }
@@ -470,7 +470,7 @@ namespace MoreFPS
                     if (v.stato == ST_OSTACOLO || v.stato == ST_NIENTE)
                     {
                         try { Controllo(v, ls, n); }
-                        catch (Exception) { v.dubbio = true; Rivaluta(v); }
+                        catch (Exception ex) { Loading.Una("Procedural Object, slow check", ex); v.dubbio = true; Rivaluta(v); }
                     }
                 }
             }
