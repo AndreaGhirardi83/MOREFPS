@@ -2248,7 +2248,7 @@ namespace MoreFPS
                         if (bi != null && bi.m_clipTerrain)
                         {
                             Vector3 p = bb[k].m_position;
-                            float r = Mathf.Max(bi.m_cellWidth, bi.m_cellLength) * 8f * 0.75f;
+                            float r = Mathf.Max(bi.m_cellWidth, bi.m_cellLength) * 8f * 0.75f + Math.Abs(SpostamentoLotto(bi, bb[k].m_length));   // [revision 36]
                             if (p.x + r >= x0 && p.x - r <= x1 && p.z + r >= z0 && p.z - r <= z1) return true;
                         }
                         k = bb[k].m_nextGridBuilding;
@@ -2901,6 +2901,31 @@ namespace MoreFPS
             }
         }
 
+        // [revision 36] WHERE THE GAME DRAWS A BUILDING. A building grown in a zone can stand on a lot deeper than its model: the game
+        // draws it (model, props and LOD) at Building.CalculateMeshPosition, i.e. m_position moved along the lot by 4 m for
+        // every cell of difference. Before, occluder and tested box stayed at m_position, 4-12 m away from the model.
+        // Same formula as the game (CalculateLocalMeshOffset); no static state: also called by the cores.
+        static float SpostamentoLotto(BuildingInfo info, int lunghezza)
+        {
+            float s = (lunghezza - info.m_cellLength) * 4f;
+            return info.m_expandFrontYard ? s : -s;
+        }
+
+        // model as deep as the lot (every building placed by hand, almost all the others): m_position unchanged, no sine or cosine
+        static Vector3 PosDisegnata(ref Building b, BuildingInfo info)
+        {
+            Vector3 p = b.m_position;
+            if ((object)info == null) return p;
+            float s = SpostamentoLotto(info, b.m_length);
+            if (s != 0f)
+            {
+                float a = b.m_angle;
+                p.x += (float)Math.Sin(a) * s;
+                p.z -= (float)Math.Cos(a) * s;
+            }
+            return p;
+        }
+
         // a building as an occluder: returns how many boxes it drew
         static int Edificio(ref Building b, float[] m, float[] d, int w, int h, LocalRaster L, float[] c, float cx, float cy, float cz)
         {
@@ -2914,9 +2939,11 @@ namespace MoreFPS
             OccInfo oi = infoOcc[idx];
             if (oi == null) { Richiedi(idx); return 0; }
             if (oi == VUOTO) return 0;
+            Vector3 pos = PosDisegnata(ref b, oi.info);   // [revision 36] the point where the game draws the model
             if (dist2 > RAGGIO * RAGGIO)
             {
-                float dyc = b.m_position.y - cy;
+                dx = pos.x - cx; dz = pos.z - cz; dist2 = dx * dx + dz * dz;
+                float dyc = pos.y - cy;
                 float dist = (float)Math.Sqrt(dist2 + dyc * dyc);
                 if (dist > RAGGIO_MAX) return 0;
                 float dim = Math.Max(oi.mxy - oi.mny, Math.Max(oi.mxx - oi.mnx, oi.mxz - oi.mnz));
@@ -2930,7 +2957,7 @@ namespace MoreFPS
                 float R = oi.raggio;
                 if (R <= 0f) { R = RaggioScatole(oi); oi.raggio = R; }
                 float[] P = jPiani;
-                float bx = b.m_position.x, by = b.m_position.y, bz = b.m_position.z;
+                float bx = pos.x, by = pos.y, bz = pos.z;
                 for (int k = 0; k < 25; k += 5)
                     if (P[k] * bx + P[k + 1] * by + P[k + 2] * bz + P[k + 3] < -(R + 0.5f) * P[k + 4]) return 0;
             }
@@ -2938,7 +2965,7 @@ namespace MoreFPS
             // plane can cut one of its walls, the building does not occlude in this calculation
             float ca = (float)Math.Cos(b.m_angle), sa = (float)Math.Sin(b.m_angle);
             {
-                float ex = cx - b.m_position.x, ey = cy - b.m_position.y, ez = cz - b.m_position.z;
+                float ex = cx - pos.x, ey = cy - pos.y, ez = cz - pos.z;
                 float lx = ex * ca + ez * sa, ly = ey, lz = -ex * sa + ez * ca;
                 float qx = lx < oi.mnx ? oi.mnx - lx : (lx > oi.mxx ? lx - oi.mxx : 0f);
                 float qy = ly < oi.mny ? oi.mny - ly : (ly > oi.mxy ? ly - oi.mxy : 0f);
@@ -2961,12 +2988,12 @@ namespace MoreFPS
                 // LOD: the shape valid for both is used. Margin: radius 0.5 D instead of 0.55.
                 float D = oi.lod;
                 BuildingInfo bi = oi.info; if ((object)bi != null) D = bi.m_minLodDistance;
-                float sx = b.m_position.x - (cx + jFwdX * 0.45f * D), sy = b.m_position.y - (cy + jFwdY * 0.45f * D), sz = b.m_position.z - (cz + jFwdZ * 0.45f * D);
+                float sx = pos.x - (cx + jFwdX * 0.45f * D), sy = pos.y - (cy + jFwdY * 0.45f * D), sz = pos.z - (cz + jFwdZ * 0.45f * D);
                 bool dettaglio = sx * sx + sy * sy + sz * sz < 0.25f * D * D;
                 sc = dettaglio ? oi.vicino : oi.lontano;
             }
             if (sc == null || sc.Length < 6) return 0;
-            float px = b.m_position.x, py = b.m_position.y, pz = b.m_position.z;
+            float px = pos.x, py = pos.y, pz = pos.z;
             int fatte = 0;
             for (int s = 0; s + 5 < sc.Length; s += 6)
             {
@@ -4458,7 +4485,7 @@ namespace MoreFPS
                         if (bi != null && bi.m_clipTerrain)
                         {
                             Vector3 p = bb[kb].m_position;
-                            float r = Mathf.Max(bi.m_cellWidth, bi.m_cellLength) * 8f * 1.5f + 8f;
+                            float r = Mathf.Max(bi.m_cellWidth, bi.m_cellLength) * 8f * 1.5f + 8f + Math.Abs(SpostamentoLotto(bi, bb[kb].m_length));   // [revision 36]
                             if (p.x + r >= ax && p.x - r <= bx && p.z + r >= az && p.z - r <= bz)
                             {
                                 BuildingInfoGen gi = bi.m_generatedInfo;
@@ -5442,7 +5469,66 @@ namespace MoreFPS
             return luci && notte ? LUCE : 0f;
         }
 
-        public static bool PrefixEdificio(ref Building __instance, ushort buildingID, int layerMask, out bool __state)
+        // ---- [revision 36] PROBLEM ICONS. The game draws the icon inside the RenderInstance of the building, segment or node: before,
+        // an icon in view made the game draw the whole covered object too. Now the object is decided without its icon and, when
+        // it is skipped, the icon alone is given to the game (Notification.RenderInstance), at the point where the game puts it.
+
+        // the icon's own volume: above the point, larger from far away (the game enlarges it). True = covered or out of view
+        static bool IconaCoperta(int cat, int tipo, int id, Vector3 p)
+        {
+            if (!Attiva || !Settings.OcclusioneReale || !Settings.OccCategoria[cat] || Prepara() == 0) return false;
+            int slot = Slot(9036, tipo, id, 0);
+            if (VistoDaPoco(slot)) return false;
+            if (vistaCambiataFrame != frameCorrente && mem[slot].verNasc == versioneVista && mem[slot].chiave == chiaveUltima)
+            {
+                if (ValidoLocale(mem[slot].stampa, mem[slot].rett, mem[slot].gruppo)) return true;
+                mem[slot].verNasc = 0;
+            }
+            float dx = p.x - camL.x, dz = p.z - camL.z;
+            float h = 8f + 0.02f * Mathf.Sqrt(dx * dx + dz * dz);
+            PuntiAABB(p.x - h, p.y - 1f, p.z - h, p.x + h, p.y + h, p.z + h);
+            int r = Valuta(false, p.x, p.y + h * 0.5f, p.z, h * 1.5f + 1f);
+            Ricorda(slot, r);
+            return r == 1;
+        }
+
+        static void DisegnaIcona(RenderManager.CameraInfo ci, int cat, int tipo, int id, Notification.ProblemStruct problemi, Vector3 p)
+        {
+            if (!IconaCoperta(cat, tipo, id, p)) Notification.RenderInstance(ci, problemi, p, 1f);
+        }
+
+        // same conditions and same point as Building.RenderInstance, for a completed building (m_dataVector0.y, the height reached
+        // by the construction, is then above the roof)
+        static void IconaEdificio(RenderManager.CameraInfo ci, ref Building b, ushort id, BuildingInfo info, int layerMask, Notification.ProblemStruct problemi)
+        {
+            const Building.Flags CONTROLLO = Building.Flags.Created | Building.Flags.Deleted | Building.Flags.Hidden;
+            if ((object)info == null || (b.m_flags & CONTROLLO) != Building.Flags.Created) return;
+            if ((layerMask & (1 << (NotificationManager.instance.m_notificationLayer & 31))) == 0) return;
+            ToolController tc = ToolManager.instance.m_properties;
+            if ((object)tc != null && tc.m_mode == ItemClass.Availability.AssetEditor) return;
+            Vector3 p;
+            float alto;
+            if (b.m_subBuilding != 0 && info.m_placementMode == BuildingInfo.PlacementMode.Roadside)
+            {
+                Quaternion rot;
+                Vector3 dim;
+                b.GetTotalPosition(out p, out rot, out dim);
+                alto = dim.y;
+            }
+            else { p = PosDisegnata(ref b, info); alto = info.m_size.y; }
+            p.y += Mathf.Min(alto, 1000f);
+            DisegnaIcona(ci, CAT_EDIFICI, 1, id, problemi, p);
+        }
+
+        // same conditions and same point as NetSegment.RenderInstance and NetNode.RenderInstance
+        static void IconaRete(RenderManager.CameraInfo ci, int cat, int tipo, int id, Vector3 p, NetInfo info, int layerMask, Notification.ProblemStruct problemi)
+        {
+            if ((layerMask & (1 << (NotificationManager.instance.m_notificationLayer & 31))) == 0) return;
+            p.y += Mathf.Max(5f, info.m_maxHeight);
+            DisegnaIcona(ci, cat, tipo, id, problemi, p);
+        }
+
+        public static bool PrefixEdificio(ref Building __instance, RenderManager.CameraInfo cameraInfo, ushort buildingID, int layerMask, out bool __state)
         {
             __state = SoloOmbraAttiva;
             if (OmbreAttive) { ombOgg = CAT_EDIFICI + 1; oggId = buildingID; ombOggStato = 0; ombFig = 0; }   // [revision 7]
@@ -5458,14 +5544,20 @@ namespace MoreFPS
                 if (Prepara() == 0) return true;
                 long t0 = Inizio();
                 int slot = SlotId(1, buildingID);
-                // [revision 28] a problem icon changes the tested box: a building remembered hidden without it is checked again
-                bool conIcona = __instance.m_problems.IsNotNone;   // read once (the simulation thread can change it)
-                if (conIcona) chiaveUltima = 3;
+                Notification.ProblemStruct problemi = __instance.m_problems;   // read once (the simulation thread can change it)
+                bool conIcona = problemi.IsNotNone;
+                // [revision 36] under construction or collapsed the height of the icon is known only by the game: drawn whole
+                if (conIcona && (__instance.m_flags & (Building.Flags.Completed | Building.Flags.Collapsed)) != Building.Flags.Completed) { Fine(t0, CAT_EDIFICI); return true; }
                 if (VisibileDaPoco(slot, CAT_EDIFICI)) { Fine(t0, CAT_EDIFICI); return true; }
-                if (NascostoFermo(slot, CAT_EDIFICI)) { Fine(t0, CAT_EDIFICI); return false; }
+                if (NascostoFermo(slot, CAT_EDIFICI))
+                {
+                    if (conIcona) IconaEdificio(cameraInfo, ref __instance, buildingID, info, layerMask, problemi);
+                    Fine(t0, CAT_EDIFICI);
+                    return false;
+                }
                 if ((object)info == null || (object)info.m_generatedInfo == null) { Fine(t0, CAT_EDIFICI); return true; }
                 BuildingBounds l = Limiti(info, __instance.m_infoIndex);
-                Vector3 pos = __instance.m_position;
+                Vector3 pos = PosDisegnata(ref __instance, info);   // [revision 36] the point where the game draws the model
                 float dx = pos.x - camL.x, dz = pos.z - camL.z;
                 // the game draws props within m_maxPropDistance (read every time: some mods change it live)
                 float dp = l.distProp == float.MaxValue ? float.MaxValue : info.m_maxPropDistance + 50f;
@@ -5473,10 +5565,7 @@ namespace MoreFPS
                 float marg = (conProp && l.particelle) ? EFFETTI : (notte && l.luci ? LUCE : 0f);
                 // model: the foundations go down to the terrain (m_baseHeight below the position)
                 Vector3 mnB = l.mn; mnB.y = Mathf.Min(mnB.y, -__instance.m_baseHeight - 1f);
-                // problem icon: the game draws it above the roof (and enlarges it from far away): the box is extended
-                // upward, so the icon disappears only if it is covered too
-                Vector3 mxB = l.mx;
-                if (conIcona) mxB.y += 8f + 0.02f * Mathf.Sqrt(dx * dx + dz * dz);
+                Vector3 mxB = l.mx;   // [revision 36] without the problem icon: it has its own check (IconaEdificio)
                 // [revision 6] sine and cosine from the table (once for the two volumes) and cell before the corners:
                 // the rectangle of the two volumes is computed without writing their 8 corners (RiquadroOBB: same numbers)
                 // Even before that, for each volume, the cylinder test (vertical axis on the building position).
@@ -5519,6 +5608,7 @@ namespace MoreFPS
                 Ricorda(slot, r);
                 bool so;
                 bool salta = Esito(CAT_EDIFICI, r, true, out so);
+                if (salta && conIcona) IconaEdificio(cameraInfo, ref __instance, buildingID, info, layerMask, problemi);
                 Fine(t0, CAT_EDIFICI);
                 if (salta) return false;
                 if (so) SoloOmbraAttiva = true;
@@ -6290,14 +6380,24 @@ namespace MoreFPS
                 // [revision 4] as for nodes: if neither the network nor its props are in a layer drawn one by one
                 // in this square, the game exits immediately without drawing anything: no check to do
                 if ((object)ni != null && (layerMask & (ni.m_netLayers | ni.m_propLayers)) == 0) return true;
-                // [revision 28] problem icon: the game draws it inside RenderInstance, so a segment with an icon is never skipped
-                if (buf[segmentID].m_problems.IsNotNone) return true;
-                if (RetePiccola(cameraInfo, false, segmentID, buf[segmentID].m_bounds, ni, buf[segmentID].m_infoIndex)) return false;
+                // [revision 36] problem icon: a segment skipped because small or covered still gives its icon to the game
+                Notification.ProblemStruct problemi = buf[segmentID].m_problems;   // read once (the simulation thread can change it)
+                bool conIcona = problemi.IsNotNone && buf[segmentID].m_flags != NetSegment.Flags.None;
+                if (conIcona && (object)ni == null) return true;
+                if (RetePiccola(cameraInfo, false, segmentID, buf[segmentID].m_bounds, ni, buf[segmentID].m_infoIndex))
+                {
+                    if (conIcona) IconaRete(cameraInfo, CAT_STRADE, 2, segmentID, buf[segmentID].m_middlePosition, ni, layerMask, problemi);
+                    return false;
+                }
                 if (!Attiva) return true;
                 Bounds b0 = buf[segmentID].m_bounds;
                 int nidx = buf[segmentID].m_infoIndex;
                 bool conProp;
-                if (Rete(CAT_STRADE, 2, segmentID, b0, ni, nidx, out conProp)) return false;
+                if (Rete(CAT_STRADE, 2, segmentID, b0, ni, nidx, out conProp))
+                {
+                    if (conIcona) IconaRete(cameraInfo, CAT_STRADE, 2, segmentID, buf[segmentID].m_middlePosition, ni, layerMask, problemi);
+                    return false;
+                }
                 // the segment is visible only because of some prop (street light, tree): if the road alone is covered,
                 // only props and trees are drawn, each with its own check. ConProp is recomputed here (and not taken from
                 // Rete) because when Rete exits immediately for "recently visible" it does not compute it: the road would flicker.
@@ -6567,8 +6667,9 @@ namespace MoreFPS
                                 BuildingBounds l = Limiti(info, eb[id].m_infoIndex);
                                 float marg = l.particelle ? EFFETTI : (l.luci && notteAree ? LUCE : 0f);
                                 Vector3 mn = l.mn; mn.y = Mathf.Min(mn.y, -eb[id].m_baseHeight - 1f);
-                                AUObb(eb[id].m_position, eb[id].m_angle, mn, l.mx, marg + 1f);
-                                if (l.haProp) AUObb(eb[id].m_position, eb[id].m_angle, l.pmn, l.pmx, marg + 1f);
+                                Vector3 pos = PosDisegnata(ref eb[id], info);   // [revision 36]
+                                AUObb(pos, eb[id].m_angle, mn, l.mx, marg + 1f);
+                                if (l.haProp) AUObb(pos, eb[id].m_angle, l.pmn, l.pmx, marg + 1f);
                                 n++;
                             }
                             id = pass == 0 ? eb[id].m_nextGridBuilding : eb[id].m_nextGridBuilding2;
@@ -7063,10 +7164,14 @@ namespace MoreFPS
                     if ((fl & NetNode.Flags.Bend) != NetNode.Flags.None) { if (ni.m_segments == null || ni.m_segments.Length == 0) return true; }
                     else if (ni.m_nodes == null || ni.m_nodes.Length == 0) return true;
                 }
-                if (buf[nodeID].m_problems.IsNotNone) return true;   // [revision 28] problem icon drawn inside RenderInstance
-                if (RetePiccola(cameraInfo, true, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex)) return false;
-                if (!Attiva) return true;
-                return !Rete(CAT_NODI, 3, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex);
+                // [revision 36] problem icon: as for the segments (the game draws none on temporary nodes)
+                Notification.ProblemStruct problemi = buf[nodeID].m_problems;
+                bool conIcona = problemi.IsNotNone && (fl & NetNode.Flags.Temporary) == NetNode.Flags.None;
+                if (conIcona && (object)ni == null) return true;
+                if (!RetePiccola(cameraInfo, true, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex)
+                    && (!Attiva || !Rete(CAT_NODI, 3, nodeID, buf[nodeID].m_bounds, ni, buf[nodeID].m_infoIndex))) return true;
+                if (conIcona) IconaRete(cameraInfo, CAT_NODI, 3, nodeID, buf[nodeID].m_position, ni, layerMask, problemi);
+                return false;
             }
             catch (Exception ex) { Loading.Una("intersections", ex); return true; }
         }
@@ -7484,7 +7589,7 @@ namespace MoreFPS
             BuildingInfo info = buf[id].Info;
             if ((object)info == null || (object)info.m_generatedInfo == null) return false;
             BuildingBounds l = Limiti(info, buf[id].m_infoIndex);
-            Vector3 p = buf[id].m_position;
+            Vector3 p = PosDisegnata(ref buf[id], info);   // [revision 36]
             float hx = Mathf.Max(Mathf.Abs(l.mn.x), Mathf.Abs(l.mx.x)), hz = Mathf.Max(Mathf.Abs(l.mn.z), Mathf.Abs(l.mx.z)), hy = (l.mx.y - l.mn.y) * 0.5f;
             // the foundations go down to the terrain (m_baseHeight below the position)
             float bas = p.y + Mathf.Min(l.mn.y, -buf[id].m_baseHeight);

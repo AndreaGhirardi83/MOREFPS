@@ -173,6 +173,14 @@ Revision 35 (26 December 2026): two default values, the ones the author plays wi
   as before.
 - Small shadows of all objects are removed below 4 pixels (at 4K) instead of 7.
 
+Revision 36 (26 December 2026): position of buildings grown in zones, problem icons.
+- A building grown in a zone on a lot deeper than its model is drawn by the game 4-12 m away from its position
+  (`Building.CalculateMeshPosition`). Occluder boxes, tested boxes, cell and area rectangles and the small-shadow test now
+  use the point where the game draws it. For every other building the numbers are the same as before.
+- Problem icons no longer force the game to draw a covered building, or a covered or very small road segment or node: only
+  the icon is drawn (by the game's own method, at the same point), and only if the icon itself is not covered. Buildings
+  under construction or collapsed with an icon are drawn whole. This replaces the icon rules of revision 28.
+
 ## Keys
 | Keys | What they do |
 |---|---|
