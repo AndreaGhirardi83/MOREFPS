@@ -178,11 +178,13 @@ Revision 36 (26 December 2026): position of buildings grown in zones, problem ic
   (`Building.CalculateMeshPosition`). Occluder boxes, tested boxes, cell and area rectangles and the small-shadow test now
   use the point where the game draws it. For every other building the numbers are the same as before.
 - Problem icons no longer force the game to draw a covered building, or a covered or very small road segment or node: only
-  the icon is drawn (by the game's own method, at the same point), and only if the icon itself is not covered. Buildings
-  under construction or collapsed with an icon are drawn whole. This replaces the icon rules of revision 28.
+  the icon is drawn (by the game's own method, at the same point), and only if the icon itself is not covered. This replaces the icon rules of revision 28.
 - Intersections where different networks meet: the game draws the node models of every arm's own network, while box, size
   rule and small-shadow height used only the network of the node. Now they include all the arms, so taller pieces (cable
-  poles, barriers) no longer stick out of the tested box (`tests/network_box_containment.cs`). The box can only grow.
+  poles, barriers) no longer stick out of the tested box (`tests/network_box_containment.cs`). The box can only grow. The shadow test of a node looks at the arms too.
+- Buildings under construction, levelling up, collapsed or on fire are always left to the game. While levelling up the game
+  draws the new, possibly taller model too, and flames and smoke rise above the roofs in front; the tested box knew only the
+  current model. The rectangles of cells and areas include the new model, the scaffold and the smoke.
 
 ## Keys
 | Keys | What they do |

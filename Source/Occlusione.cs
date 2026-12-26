@@ -5564,8 +5564,10 @@ namespace MoreFPS
                 int slot = SlotId(1, buildingID);
                 Notification.ProblemStruct problemi = __instance.m_problems;   // read once (the simulation thread can change it)
                 bool conIcona = problemi.IsNotNone;
-                // [revision 36] under construction or collapsed the height of the icon is known only by the game: drawn whole
-                if (conIcona && (__instance.m_flags & (Building.Flags.Completed | Building.Flags.Collapsed)) != Building.Flags.Completed) { Fine(t0, CAT_EDIFICI); return true; }
+                // [revision 36] drawn whole by the game: under construction or levelling up (a second, possibly taller model and
+                // the scaffold rise there, and the height of the icon is known only by the game), collapsed, on fire (flames and
+                // smoke are emitted by this call and rise above the roofs in front)
+                if (__instance.m_fireIntensity != 0 || (__instance.m_flags & (Building.Flags.Completed | Building.Flags.Collapsed)) != Building.Flags.Completed) { Fine(t0, CAT_EDIFICI); return true; }
                 if (VisibileDaPoco(slot, CAT_EDIFICI)) { Fine(t0, CAT_EDIFICI); return true; }
                 if (NascostoFermo(slot, CAT_EDIFICI))
                 {
@@ -6386,7 +6388,7 @@ namespace MoreFPS
             // shadow: it counts if there are drawn props, if the model is tall, or if the network is elevated (the shadow falls
             // on the terrain below); an at-grade road without props is almost flat and its shadow is not visible
             float terreno = float.NaN;
-            bool ombra = conProp || (l.haMesh && l.meshMax - l.meshMin > 1.5f);
+            bool ombra = conProp || (l.haMesh && l.meshMax - l.meshMin > 1.5f) || (nodo && brMax - brMin > 1.5f);   // [revision 36] arms too (ScatolaNodo)
             if (ombreAttive || ombreIgnote)
             {
                 try
@@ -6730,6 +6732,9 @@ namespace MoreFPS
                                 if (info == null || info.m_generatedInfo == null) { amnx = float.NaN; return false; }
                                 BuildingBounds l = Limiti(info, eb[id].m_infoIndex);
                                 float marg = l.particelle ? EFFETTI : (l.luci && notteAree ? LUCE : 0f);
+                                // [revision 36] on fire: flames and smoke; start and end of a fire refresh the square (UpdateGroup)
+                                if (eb[id].m_fireIntensity != 0) marg = EFFETTI;
+                                if ((eb[id].m_flags & (Building.Flags.Completed | Building.Flags.Collapsed)) == 0) AUCantiere(id, ref eb[id], info, l, marg);
                                 Vector3 mn = l.mn; mn.y = Mathf.Min(mn.y, -eb[id].m_baseHeight - 1f);
                                 Vector3 pos = PosDisegnata(ref eb[id], info);   // [revision 36]
                                 AUObb(pos, eb[id].m_angle, mn, l.mx, marg + 1f);
@@ -6820,6 +6825,38 @@ namespace MoreFPS
                     }
                 }
             return !float.IsNaN(amnx);
+        }
+
+        // farthest corner of a box from its anchor point, in plan
+        static float RaggioPianta(Vector3 mn, Vector3 mx)
+        {
+            float x = Mathf.Max(Mathf.Abs(mn.x), Mathf.Abs(mx.x)), z = Mathf.Max(Mathf.Abs(mn.z), Mathf.Abs(mx.z));
+            return Mathf.Sqrt(x * x + z * z);
+        }
+
+        // [revision 36] building under construction or levelling up: the game also draws the scaffold (up to 1.1 times the height
+        // + 3 m) and, when levelling up, the new model, possibly turned by 90 degrees on corner lots. Generous upright box
+        static void AUCantiere(ushort id, ref Building b, BuildingInfo info, BuildingBounds l, float marg)
+        {
+            float alto = Mathf.Max(info.m_size.y, l.mx.y), lato = RaggioPianta(l.mn, l.mx);
+            float fuori = Mathf.Max(Mathf.Abs(SpostamentoLotto(info, b.Length)), Mathf.Abs(SpostamentoLotto(info, b.Width)));   // models not on the center of the lot
+            if ((b.m_flags & Building.Flags.Upgrading) != 0)
+            {
+                BuildingInfo nuovo = info.m_buildingAI.GetUpgradeInfo(id, ref b);
+                if ((object)nuovo != null && (object)nuovo.m_generatedInfo != null)
+                {
+                    BuildingBounds q = Limiti(nuovo, nuovo.m_prefabDataIndex);
+                    alto = Mathf.Max(alto, Mathf.Max(nuovo.m_size.y, q.mx.y));
+                    lato = Mathf.Max(lato, RaggioPianta(q.mn, q.mx));
+                    if (q.haProp) { alto = Mathf.Max(alto, q.pmx.y); lato = Mathf.Max(lato, RaggioPianta(q.pmn, q.pmx)); }
+                    fuori = Mathf.Max(fuori, Mathf.Max(Mathf.Abs(SpostamentoLotto(nuovo, b.Length)), Mathf.Abs(SpostamentoLotto(nuovo, b.Width))));
+                    if (q.particelle) marg = EFFETTI; else if (q.luci && notteAree) marg = Mathf.Max(marg, LUCE);
+                }
+            }
+            // the scaffold is as wide as the two models together: its corner can be 1.42 times as far as theirs
+            lato = lato * 1.42f + 2f * fuori + 2f + marg;
+            Vector3 p = b.m_position;
+            AU(p.x - lato, p.y - b.m_baseHeight - 2f - marg, p.z - lato, p.x + lato, p.y + alto * 1.1f + 4f + marg, p.z + lato);
         }
 
         static bool CalcolaArea(int gx, int gz)
