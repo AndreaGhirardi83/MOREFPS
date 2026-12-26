@@ -5,7 +5,7 @@
 // - Hysteresis against flickering
 // - Intersection Marking Tool markings and props (ImtCull.cs)
 // - Exploratory measurement of occlusion culling (Occlusion.cs)
-// Keys: Ctrl+Shift+K on/off, Ctrl+Shift+L statistics, Ctrl+Shift+Y occlusion measurement
+// Keys: Ctrl+Shift+K on/off, Ctrl+Shift+L statistics, Ctrl+Shift+J panel (all of them in Pannello.cs)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -177,7 +177,7 @@ namespace MoreFPS
     public class Mod : IUserMod
     {
         public string Name { get { return "More FPS"; } }
-        public string Description { get { return "Size culling and multi-core occlusion culling for props, decals, networks, trees, vehicles and buildings. Ctrl+Shift+M panel, K on/off, L statistics."; } }
+        public string Description { get { return "Size culling and multi-core occlusion culling for props, decals, networks, trees, vehicles and buildings. Ctrl+Shift+J panel, K on/off, L statistics."; } }
 
         // [revision 23] every entry point from the game is protected: an error goes to the game log (output_log.txt) with the
         // mod name, instead of interrupting mod loading or the options page
@@ -240,7 +240,7 @@ namespace MoreFPS
         void OpzioniUI(UIHelperBase helper)
         {
             Settings.Carica();
-            UIHelperBase g = helper.AddGroup("General  (in game: panel with Ctrl+Shift+M or the MF button)");
+            UIHelperBase g = helper.AddGroup("General  (in game: panel with Ctrl+Shift+J or the MF button)");
             Casella(g, "Culling enabled", Settings.ProvaAB ? Settings.AttivoPrimaProva : Settings.Attivo, v => { if (Settings.ProvaAB) Settings.AttivoPrimaProva = v; else Settings.Attivo = v; });   // [revision 28] during the A/B test: the value restored at the end
             Casella(g, "Hysteresis (prevents popping)", Settings.Isteresi, v => Settings.Isteresi = v);
 
@@ -272,7 +272,7 @@ namespace MoreFPS
             Casella(ed, "Do not draw a second time the distant buildings already in the merged block of their square", Settings.SaltaDoppi, v => Settings.SaltaDoppi = v);
             Casella(ed, "Faster test of what is inside the view (same result)", Settings.InquadraturaVeloce, v => Settings.InquadraturaVeloce = v);   // [revision 30]
 
-            UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+Y measure, Ctrl+Shift+J real");
+            UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+Alt+U measure, Ctrl+Shift+Alt+J real");
             Casella(o, "Really hide objects covered by buildings", Settings.OcclusioneReale, v => Settings.OcclusioneReale = v);
             Cursore(o, "Unreadable models only - fallback occluder: footprint %", 50f, 100f, 5f, Settings.OstacoliPianta * 100f, v => Settings.OstacoliPianta = v / 100f);
             Cursore(o, "Unreadable models only - fallback occluder: height %", 50f, 100f, 5f, Settings.OstacoliAltezza * 100f, v => Settings.OstacoliAltezza = v / 100f);
@@ -1149,7 +1149,7 @@ namespace MoreFPS
 
         void Start()
         {
-            Mostra("More FPS " + Versione.Numero + ": " + Stato() + (Panel.UuiPresente ? " | MF button in Unified UI" : " | MF button on screen") + " | Ctrl+Shift+M panel", 30f);
+            Mostra("More FPS " + Versione.Numero + ": " + Stato() + (Panel.UuiPresente ? " | MF button in Unified UI" : " | MF button on screen") + " | Ctrl+Shift+J panel", 30f);
             inizioFinestra = Time.realtimeSinceStartup;
         }
 
@@ -1204,34 +1204,37 @@ namespace MoreFPS
         {
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            // [revision 33] all with Ctrl+Shift, on letters not found as a default Ctrl+Shift shortcut in the public sources of about 90
-            // mods: H, X and Y replace V and B (Intersection Marking Tool: paste, apply to the whole street) and U (Train ABS)
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.K) && abFase < 0)   // [revision 28] not during the A/B test
+            // [revision 34] only J, K, L and U: the letters that, pressed with Ctrl+Shift, reach none of the mods of a large playset
+            // (251 dlls read). Ctrl+Shift for the keys of every day, Ctrl+Shift+Alt for the technical ones. Before: M was also "add money" of
+            // Game Anarchy, V and B were Intersection Marking Tool's
+            bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
+            bool normali = ctrl && shift && !alt, tecnici = ctrl && shift && alt;
+            if (normali && Input.GetKeyDown(KeyCode.K) && abFase < 0)   // [revision 28] not during the A/B test
             {
                 Settings.Attivo = !Settings.Attivo;
                 Settings.Salva();
                 Mostra("Culling " + (Settings.Attivo ? "ON" : "OFF") + " | " + Stato(), 6f);
             }
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.L)) Settings.Statistiche = !Settings.Statistiche;
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.H))
+            if (normali && Input.GetKeyDown(KeyCode.L)) Settings.Statistiche = !Settings.Statistiche;
+            if (tecnici && Input.GetKeyDown(KeyCode.L))
             {
                 Occlusion.Sovrapposizione = !Occlusion.Sovrapposizione;
                 Mostra("Occlusion buffer over the game view: " + (Occlusion.Sovrapposizione ? "ON (red = terrain, blue = buildings, yellow = Procedural Objects)" : "off"), 4f);
             }
             if (Occlusion.Sovrapposizione) Occlusion.AggiornaAnteprime();
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.X)) AvviaAB();
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.M)) Panel.Commuta();
+            if (tecnici && Input.GetKeyDown(KeyCode.K)) AvviaAB();
+            if (normali && Input.GetKeyDown(KeyCode.J)) Panel.Commuta();
             AvanzaAB();
             Panel.Aggiorna();
             // with no panel open, no OnGUI layout pass (it costs every frame)
             useGUILayout = Panel.Aperto;
             Panel.LayoutAttivo = useGUILayout;
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.Y))
+            if (tecnici && Input.GetKeyDown(KeyCode.U))
             {
                 if (Occlusion.Attiva) Occlusion.Ferma(); else Occlusion.Avvia();
                 Mostra("Occlusion: " + (Occlusion.Attiva ? (Settings.OcclusioneReale ? "ON in REAL mode" : "measuring only (hides nothing)") : "off"), 5f);
             }
-            if (ctrl && shift && Input.GetKeyDown(KeyCode.J))
+            if (tecnici && Input.GetKeyDown(KeyCode.J))
             {
                 Settings.OcclusioneReale = !Settings.OcclusioneReale;
                 Settings.Salva();

@@ -1,5 +1,5 @@
 // In-game panel of the mod: opens from the "MF" button of Unified UI (or from the on-screen MF button if UUI is missing)
-// or with Ctrl+Shift+M. All settings change live, without going through the ESC menu.
+// or with Ctrl+Shift+J. All settings change live, without going through the ESC menu.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -208,7 +208,7 @@ namespace MoreFPS
             finestra.width = 430 * S;
             finestra.height = Mathf.Min(760f * S, Screen.height - finestra.y - 40f);
             GUI.color = Color.white;
-            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(avviaAB, abInCorso), "More FPS " + Versione.Numero + "  -  Ctrl+Shift+M", stFinestra);
+            finestra = GUI.Window(0x4D46, finestra, w => Contenuto(avviaAB, abInCorso), "More FPS " + Versione.Numero + "  -  Ctrl+Shift+J", stFinestra);
             finestra.x = Mathf.Clamp(finestra.x, 0, Screen.width - 60);
             finestra.y = Mathf.Clamp(finestra.y, 0, Screen.height - 60);
         }
@@ -317,13 +317,13 @@ namespace MoreFPS
             if (sezLegenda)
             {
                 GUILayout.Label(
-                    "Ctrl+Shift+M   open / close this panel\n" +
+                    "Ctrl+Shift+J   open / close this panel\n" +
                     "Ctrl+Shift+K   culling on / off\n" +
                     "Ctrl+Shift+L   on-screen statistics (also saved to file)\n" +
-                    "Ctrl+Shift+Y   occlusion: measuring on / off\n" +
-                    "Ctrl+Shift+J   occlusion: really hide / measure only\n" +
-                    "Ctrl+Shift+X   automatic A/B test (camera still)\n" +
-                    "Ctrl+Shift+H   show the occlusion view over the game (red terrain, blue buildings, yellow PO)", stTesto);
+                    "Ctrl+Shift+Alt+U   occlusion: measuring on / off\n" +
+                    "Ctrl+Shift+Alt+J   occlusion: really hide / measure only\n" +
+                    "Ctrl+Shift+Alt+K   automatic A/B test (camera still)\n" +
+                    "Ctrl+Shift+Alt+L   show the occlusion view over the game (red terrain, blue buildings, yellow PO)", stTesto);
             }
 
             if (stat || !UuiPresente) Settings.PulsanteMF = Casella(Settings.PulsanteMF, "Show the MF button on screen (if Unified UI is missing)");

@@ -60,7 +60,7 @@ namespace MoreFPS
         static float[][] pirMinL, pirMinS;     // minimum pyramids (to say "visible" right away)
         static int[] livW, livH;
         static float[][] privati;              // a complete buffer per core (phase 1)
-        // [revision 27] overlay by occluder type (Ctrl+Shift+H), only while it is on: each core keeps a copy of its buffer
+        // [revision 27] overlay by occluder type (Ctrl+Shift+Alt+L), only while it is on: each core keeps a copy of its buffer
         // after the buildings and one after the Procedural Objects; the merge says, pixel by pixel, which of the three
         // (terrain, building, PO) is the closest. tipoL/tipoS: 0 empty, 1 terrain, 2 building, 3 PO (reading / writing, as the pyramids)
         static float[][] privEdi, privOgg, jPrivEdi, jPrivOgg;
@@ -7795,7 +7795,7 @@ namespace MoreFPS
 
         // buffer preview: gray = something that occludes (light near, dark far; the buffer contains the depth
         // along the camera axis, in meters), black = empty.
-        // Overlay (Ctrl+Shift+H): the same buffer full screen over the game, transparent where it occludes (red terrain,
+        // Overlay (Ctrl+Shift+Alt+L): the same buffer full screen over the game, transparent where it occludes (red terrain,
         // blue buildings, yellow Procedural Objects [revision 27]), to check that the occlusion view matches the game view.
         public static bool Sovrapposizione;
         public static Texture2D AnteprimaSopra;

@@ -4,7 +4,7 @@ Cities: Skylines 1 mod that raises fps when the game is limited by the CPU's mai
 Former name: "Culling Intelligente". The binary is installed as
 `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\CullingIntelligente.dll`
 (old file name kept so the old copy is overwritten in place); the assembly is `MoreFPS`.
-`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: still revision 30, the later ones are not tried in game yet.
+`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: at the moment revision 33.
 
 ## What it does
 - **Size culling**: props, decals, IMT markings, trees, networks, shadows that are only a few pixels on screen
@@ -72,7 +72,7 @@ is missing); patches are applied when a city is loaded, only if `HarmonyHelper.I
 unloaded (`UnpatchAll` with this mod's id). The legacy `mcs` script does not handle the NuGet packages any more.
 
 Revision 27 (17 December 2026):
-- Occlusion overlay (Ctrl+Shift+H since revision 33) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
+- Occlusion overlay (Ctrl+Shift+Alt+L since revision 34) coloured by the closest occluder: red terrain, blue buildings, yellow Procedural Objects.
   (A finer terrain rule along roads, revision 26, was tested in game and gave no measurable gain: not kept then; it
   comes back, made safe, in revision 28.)
 
@@ -156,17 +156,28 @@ Revision 32 (24 December 2026): final touches.
 
 Revision 33 (25 December 2026): corrections for other PCs. What is hidden and how does not change.
 - `never_occluders.txt` was ignored in the first city loaded after the start of the game: it was read before the data folder was known.
-- Keys: V, B and U with Ctrl+Shift were also default shortcuts of Intersection Marking Tool (paste, apply to the whole street) and
-  Train ABS. They are now H (occlusion view), X (A/B test) and Y (measuring). J, K, L and M stay.
+- Keys: V and B with Ctrl+Shift were also default shortcuts of Intersection Marking Tool (keys changed again in revision 34).
 - Version number (0.33), title and author in the dll, in the game log and in the title of the panel. The assembly version stays
   0.0.0.0: the two integrations are compiled against it.
 - Errors after which the mod goes on by itself are written to the game log, once per place and per city; before they were silent.
   The start line names the methods that could not be hooked.
 - The keys of a separate, unpublished mod removed from the panel.
 
+Revision 34 (26 December 2026): keys only.
+- The shortcuts of the mods of a large playset (251 dlls) were read: only J, K, L and U, pressed with Ctrl+Shift, reach none of
+  them. Ctrl+Shift+M, the panel, was also "add money" of Game Anarchy; H, X and Y also reached mods that look at Ctrl without
+  looking at Shift. The keys now use those four letters only.
+
 ## Keys
-All with Ctrl+Shift: M panel, K culling on / off, L statistics, Y occlusion measuring, J really hide / measure only, X A/B test,
-H occlusion view.
+| Keys | What they do |
+|---|---|
+| Ctrl+Shift+J | open / close the panel (also the MF button) |
+| Ctrl+Shift+K | culling on / off |
+| Ctrl+Shift+L | statistics |
+| Ctrl+Shift+Alt+J | occlusion: really hide / measure only |
+| Ctrl+Shift+Alt+K | A/B test |
+| Ctrl+Shift+Alt+L | occlusion view |
+| Ctrl+Shift+Alt+U | occlusion measuring on / off |
 
 ## Saved games
 The mod adds nothing to saved games and never changes the data the game saves. The only fields of the game it writes are
