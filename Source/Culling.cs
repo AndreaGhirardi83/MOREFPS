@@ -25,7 +25,7 @@ namespace MoreFPS
         public static float SogliaProp = 5.75f;
         public static float SogliaOmbra = 6f;
         // [revision 7] all categories: shadow removed if it stays below these pixels on screen (0 = never)
-        public static float SogliaOmbraTutti = 7f;
+        public static float SogliaOmbraTutti = 4f;   // [revision 35] it was 7
         public static bool DecalOrientate = true;
         public static bool Isteresi = true;
         public static bool SaltaCorsie = true;
@@ -45,7 +45,9 @@ namespace MoreFPS
         public static float PoMinSize = 8f;
         public static bool Diagnostica = false;   // shape analysis files (csv, obj): off by default, can be turned on in the options
         public static bool SoloOmbra = true;
-        public static int RisoluzioneOcclusione = Environment.ProcessorCount >= 8 ? 1 : 0;
+        // [revision 35] high from 8 logical processors up (it was medium): hides a little more, the work is on the worker threads;
+        // low below that, where only 2 threads would share it and the game would wait for them
+        public static int RisoluzioneOcclusione = Environment.ProcessorCount >= 8 ? 2 : 0;
         public static int CoreOcclusione = 0; // 0 = automatic
         // props, decals, IMT, roads, intersections, buildings, citizens, vehicles, parked cars, small, medium, large trees, Procedural Objects
         public static bool[] OccCategoria = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };

@@ -168,6 +168,11 @@ Revision 34 (26 December 2026): keys only.
   them. Ctrl+Shift+M, the panel, was also "add money" of Game Anarchy; H, X and Y also reached mods that look at Ctrl without
   looking at Shift. The keys now use those four letters only.
 
+Revision 35 (26 December 2026): two default values, the ones the author plays with. A saved `MoreFPS.cfg` keeps its own.
+- Occlusion precision starts at high (512x288) instead of medium (384x216) on PCs with 8 or more logical processors; low below that,
+  as before.
+- Small shadows of all objects are removed below 4 pixels (at 4K) instead of 7.
+
 ## Keys
 | Keys | What they do |
 |---|---|
