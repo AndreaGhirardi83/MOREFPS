@@ -4,7 +4,7 @@ Cities: Skylines 1 mod that raises fps when the game is limited by the CPU's mai
 Former name: "Culling Intelligente". The binary is installed as
 `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\CullingIntelligente.dll`
 (old file name kept so the old copy is overwritten in place); the assembly is `MoreFPS`.
-`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: at the moment revision 33.
+`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: at the moment revision 34.
 
 ## What it does
 - **Size culling**: props, decals, IMT markings, trees, networks, shadows that are only a few pixels on screen
@@ -176,7 +176,7 @@ Revision 34 (26 December 2026): keys only.
 | Ctrl+Shift+L | statistics |
 | Ctrl+Shift+Alt+J | occlusion: really hide / measure only |
 | Ctrl+Shift+Alt+K | A/B test |
-| Ctrl+Shift+Alt+L | occlusion view |
+| Ctrl+Shift+Alt+L | occlusion view (also opens the window of Lighting Rebalance, if that mod is active) |
 | Ctrl+Shift+Alt+U | occlusion measuring on / off |
 
 ## Saved games
