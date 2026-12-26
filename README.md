@@ -180,6 +180,9 @@ Revision 36 (26 December 2026): position of buildings grown in zones, problem ic
 - Problem icons no longer force the game to draw a covered building, or a covered or very small road segment or node: only
   the icon is drawn (by the game's own method, at the same point), and only if the icon itself is not covered. Buildings
   under construction or collapsed with an icon are drawn whole. This replaces the icon rules of revision 28.
+- Intersections where different networks meet: the game draws the node models of every arm's own network, while box, size
+  rule and small-shadow height used only the network of the node. Now they include all the arms, so taller pieces (cable
+  poles, barriers) no longer stick out of the tested box (`tests/network_box_containment.cs`). The box can only grow.
 
 ## Keys
 | Keys | What they do |

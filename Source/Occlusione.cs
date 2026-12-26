@@ -270,9 +270,27 @@ namespace MoreFPS
             bool[] prima = nodo ? nodoPiccolo : segPiccolo;
             float f = prima[id] && Settings.Isteresi ? 1.25f : 1f;
             bool piccola = sezione / dist * Cull.focale < soglia * f;
+            // [revision 36] the node also draws the models of its arms: they are measured only when the node would be skipped
+            if (piccola && nodo) piccola = SezioneBracci(id, infoIdx, sezione) / dist * Cull.focale < soglia * f;
             prima[id] = piccola;
             if (piccola) RetiPiccole++;
             return piccola;
+        }
+
+        // [revision 36] largest cross-section among the node's own and its arms with another network (see UnisciBracci)
+        static float SezioneBracci(ushort id, int infoIdx, float sezione)
+        {
+            NetManager nm = NetManager.instance;
+            NetNode[] nb = nm.m_nodes.m_buffer;
+            NetSegment[] sb = nm.m_segments.m_buffer;
+            for (int i = 0; i < 8; i++)
+            {
+                ushort sg = nb[id].GetSegment(i);
+                if (sg == 0 || sb[sg].m_infoIndex == infoIdx) continue;
+                NetInfo q = sb[sg].Info;
+                if ((object)q != null) sezione = Mathf.Max(sezione, SezioneVera(q, Limiti(q, sb[sg].m_infoIndex)));
+            }
+            return sezione;
         }
 
         // cross-section of a network: width of the models and their vertical THICKNESS. Not the height of the box: on a
@@ -5990,6 +6008,43 @@ namespace MoreFPS
             return !float.IsNaN(giu);
         }
 
+        // [revision 36] MODELS OF A NODE. At an intersection the game draws, for every arm, the node models of the network of THAT arm
+        // (NetNode.RefreshJunctionData and RenderInstance: Info of the segment), not only those of the node's own network. The
+        // sizes of the arms with another network are added to those of the node: before, where networks of different height
+        // meet (cable poles, barriers), the taller pieces stuck out of the tested box. The box can only grow.
+        static float brMin, brMax, brLato, brExtraY;
+
+        // true if at least one arm has another network; recinti = at least one arm has fences
+        static bool UnisciBracci(ushort id, NetInfo info, int infoIdx, NetworkBounds l, out bool recinti)
+        {
+            brMin = l.meshMin; brMax = l.meshMax; brLato = Lato(info, l, K_LATO); brExtraY = l.extraY;
+            recinti = false;
+            bool altra = false;
+            NetManager nm = NetManager.instance;
+            NetNode[] nb = nm.m_nodes.m_buffer;
+            NetSegment[] sb = nm.m_segments.m_buffer;
+            for (int i = 0; i < 8; i++)
+            {
+                ushort sg = nb[id].GetSegment(i);
+                if (sg == 0) continue;
+                if (sb[sg].m_leftFenceInfoIndex != 65535 || sb[sg].m_rightFenceInfoIndex != 65535) recinti = true;
+                int qi = sb[sg].m_infoIndex;
+                if (qi == infoIdx) continue;
+                NetInfo q = sb[sg].Info;
+                if ((object)q == null) continue;
+                altra = true;
+                NetworkBounds lq = Limiti(q, qi);
+                // models not readable: the heights declared by the author
+                float su = lq.haMesh ? lq.meshMax : q.m_maxHeight, giu = lq.haMesh ? lq.meshMin : q.m_minHeight;
+                if (giu < brMin) brMin = giu;
+                if (su > brMax) brMax = su;
+                if (lq.extraY > brExtraY) brExtraY = lq.extraY;
+                float lato = Lato(q, lq, K_LATO);
+                if (lato > brLato) brLato = lato;
+            }
+            return altra;
+        }
+
         // box of a NODE: in plan the game one (real corners, also moved by Node Controller, because the game
         // recomputes it from the corners) plus the part of the models beyond the roadway; in height the real corner heights
         // with the real heights of the models. If the corners cannot be read: game box (tall, but safe).
@@ -6002,40 +6057,49 @@ namespace MoreFPS
             float giu, su;
             Vector3 mn = b.min, mx = b.max;
             float supGiu = b.min.y, supSu = b.max.y;   // surface heights for the fences (conservative if not readable)
+            bool recinti;
+            bool altra = UnisciBracci(id, info, infoIdx, l, out recinti);   // [revision 36]
             if (l.haMesh)
             {
                 if (QuoteNodo(id, b, conLimite, out giu, out su))
                 {
-                    mn.y = Mathf.Max(mn.y + Mathf.Min(0f, l.meshMin) - 0.1f, giu + l.meshMin - 0.1f);
-                    mx.y = Mathf.Min(mx.y + Mathf.Max(0f, l.meshMax) + 0.1f, su + l.meshMax + 0.1f);
+                    mn.y = Mathf.Max(mn.y + Mathf.Min(0f, brMin) - 0.1f, giu + brMin - 0.1f);
+                    mx.y = Mathf.Min(mx.y + Mathf.Max(0f, brMax) + 0.1f, su + brMax + 0.1f);
                     superficieSu = su; supGiu = giu; supSu = su;
                 }
                 else
                 {
-                    mn.y += Mathf.Min(0f, l.meshMin) - 0.1f;
-                    mx.y += Mathf.Max(0f, l.meshMax) + 0.1f;
+                    mn.y += Mathf.Min(0f, brMin) - 0.1f;
+                    mx.y += Mathf.Max(0f, brMax) + 0.1f;
                     superficieSu = b.max.y;
                 }
-                float lato = Lato(info, l, K_LATO);
-                mn.x -= lato; mn.z -= lato; mx.x += lato; mx.z += lato;
             }
-            // [fable_mesh] bend nodes: they draw the SEGMENT models, including those that follow the terrain or move with the wind
-            mn.y -= l.extraY; mx.y += l.extraY;
-            // [fable_mesh] fences of the connected segments: at intersections the node draws them
-            try
+            else if (altra)   // models of the node's network not readable: game box, plus the arms with another network
             {
-                NetManager nm = NetManager.instance;
-                NetSegment[] sb = nm.m_segments.m_buffer;
-                float na = 0f, nr = 0f;
-                NetworkBounds senzaAlberi = vuoti;
-                for (int i = 0; i < 8; i++)
-                {
-                    ushort sg = nm.m_nodes.m_buffer[id].GetSegment(i);
-                    if (sg == 0 || (sb[sg].m_leftFenceInfoIndex == 65535 && sb[sg].m_rightFenceInfoIndex == 65535)) continue;
-                    AggiunteSegmento(sg, senzaAlberi, supGiu, supSu, ref mn, ref mx, ref na, ref nr);
-                }
+                mn.y += Mathf.Min(0f, brMin) - 0.1f;
+                mx.y += Mathf.Max(0f, brMax) + 0.1f;
             }
-            catch (Exception ex) { Loading.Una("road additions", ex); mn.y -= 20f; mx.y += 30f; }
+            if (l.haMesh || altra) { mn.x -= brLato; mn.z -= brLato; mx.x += brLato; mx.z += brLato; }
+            // [fable_mesh] bend nodes: they draw the SEGMENT models, including those that follow the terrain or move with the wind
+            mn.y -= brExtraY; mx.y += brExtraY;
+            // [fable_mesh] fences of the connected segments: at intersections the node draws them
+            if (recinti)
+            {
+                try
+                {
+                    NetManager nm = NetManager.instance;
+                    NetSegment[] sb = nm.m_segments.m_buffer;
+                    float na = 0f, nr = 0f;
+                    NetworkBounds senzaAlberi = vuoti;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        ushort sg = nm.m_nodes.m_buffer[id].GetSegment(i);
+                        if (sg == 0 || (sb[sg].m_leftFenceInfoIndex == 65535 && sb[sg].m_rightFenceInfoIndex == 65535)) continue;
+                        AggiunteSegmento(sg, senzaAlberi, supGiu, supSu, ref mn, ref mx, ref na, ref nr);
+                    }
+                }
+                catch (Exception ex) { Loading.Una("road additions", ex); mn.y -= 20f; mx.y += 30f; }
+            }
             b.SetMinMax(mn, mx);
             return b;
         }
@@ -7636,6 +7700,15 @@ namespace MoreFPS
             NetInfo info = buf[id].Info;
             float su = CimaRete(info, buf[id].m_infoIndex);
             if (su < 0f) return -1f;
+            // [revision 36] the node also draws the models of its arms with another network
+            for (int i = 0; i < 8; i++)
+            {
+                ushort sg = buf[id].GetSegment(i);
+                if (sg == 0 || omSegmenti[sg].m_infoIndex == buf[id].m_infoIndex) continue;
+                float q = CimaRete(omSegmenti[sg].Info, omSegmenti[sg].m_infoIndex);
+                if (q < 0f) return -1f;
+                if (q > su) su = q;
+            }
             Vector3 p = buf[id].m_position, ex = buf[id].m_bounds.extents;
             float w = Mathf.Max(info.m_halfWidth, Mathf.Max(ex.x, ex.z)) + 2f;
             // terrain at the center and at the four sides: the height differences on the two axes are added (diagonal slope)
