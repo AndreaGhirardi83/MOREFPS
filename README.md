@@ -4,7 +4,7 @@ Cities: Skylines 1 mod that raises fps when the game is limited by the CPU's mai
 Former name: "Culling Intelligente". The binary is installed as
 `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CullingIntelligente\CullingIntelligente.dll`
 (old file name kept so the old copy is overwritten in place); the assembly is `MoreFPS`.
-`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: at the moment revision 34.
+`installed_dll_md5.txt` is the MD5 of the binary in use on the author's PC: at the moment revision 36.
 
 ## What it does
 - **Size culling**: props, decals, IMT markings, trees, networks, shadows that are only a few pixels on screen
@@ -185,6 +185,11 @@ Revision 36 (26 December 2026): position of buildings grown in zones, problem ic
 - Buildings under construction, levelling up, collapsed or on fire are always left to the game. While levelling up the game
   draws the new, possibly taller model too, and flames and smoke rise above the roofs in front; the tested box knew only the
   current model. The rectangles of cells and areas include the new model, the scaffold and the smoke.
+
+Revision 37 (27 December 2026): four more default thresholds, the ones the author plays with (pixels at 4K). A saved
+`MoreFPS.cfg` keeps its own. No other change.
+- IMT markings 2 (it was 1.5), grass and ground props 7 (6), small and medium trees 5.5 (6.5), networks 2 (5): roads and
+  tracks disappear much farther away.
 
 ## Keys
 | Keys | What they do |

@@ -30,11 +30,11 @@ namespace MoreFPS
         public static bool Isteresi = true;
         public static bool SaltaCorsie = true;
         public static bool CullingImt = true;
-        public static float SogliaImt = 1.5f;
+        public static float SogliaImt = 2f;   // [revision 37] these four: the values the author plays with
         // [revision 11] props that follow the terrain (grass, laid-out surfaces): minimum apparent height (0 = diameter rule)
-        public static float SogliaErba = 6f;
-        public static float SogliaAlberi = 6.5f;   // small and medium trees: minimum apparent diameter (0 = never)
-        public static float SogliaReti = 5f;     // networks (roads, curbs, tracks, surfaces): minimum apparent cross-section
+        public static float SogliaErba = 7f;
+        public static float SogliaAlberi = 5.5f;   // small and medium trees: minimum apparent diameter (0 = never)
+        public static float SogliaReti = 2f;     // networks (roads, curbs, tracks, surfaces): minimum apparent cross-section
         public static bool OcclusioneReale = true;
         public static float OstacoliPianta = 0.65f;
         public static float OstacoliAltezza = 0.65f;
