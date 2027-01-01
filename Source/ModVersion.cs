@@ -8,14 +8,14 @@ using System.Reflection;
 [assembly: AssemblyDescription("Size culling and multi-core occlusion culling for Cities: Skylines")]
 [assembly: AssemblyCompany("Andrea Ghirardi")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Andrea Ghirardi, MIT license")]
-[assembly: AssemblyFileVersion(MoreFPS.Versione.Numero + ".0.0")]
-[assembly: AssemblyInformationalVersion(MoreFPS.Versione.Numero)]
+[assembly: AssemblyFileVersion(MoreFPS.ModVersion.Number + ".0.0")]
+[assembly: AssemblyInformationalVersion(MoreFPS.ModVersion.Number)]
 
 namespace MoreFPS
 {
-    public static class Versione
+    public static class ModVersion
     {
         // 0.<revision>
-        public const string Numero = "0.37";
+        public const string Number = "0.37";
     }
 }

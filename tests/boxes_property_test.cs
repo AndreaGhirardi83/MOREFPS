@@ -5,7 +5,7 @@ class V {
     for(int it=0; it<N; it++){
       // random grid size and spacing (voxels not always 1 m: big buildings get coarser voxels)
       float sx=rnd.Next(4,140), sy=rnd.Next(3,200), sz=rnd.Next(4,140);
-      var g=OccMesh.NuovaGriglia(-sx/2,0,-sz/2,sx/2,sy,sz/2); int NX=g.nx,NY=g.ny,NZ=g.nz; var d=new bool[NX*NY*NZ];
+      var g=OccMesh.NewGrid(-sx/2,0,-sz/2,sx/2,sy,sz/2); int NX=g.nx,NY=g.ny,NZ=g.nz; var d=new bool[NX*NY*NZ];
       int kind=it%5;
       if(kind==0){ for(int i=0;i<d.Length;i++) d[i]=rnd.NextDouble()<0.6; }                      // noise
       else { int nb=rnd.Next(1,20); for(int b=0;b<nb;b++){ int x0=rnd.Next(NX),z0=rnd.Next(NZ),y0=kind==4?rnd.Next(NY):0; int x1=Math.Min(NX,x0+rnd.Next(1,NX+1)),z1=Math.Min(NZ,z0+rnd.Next(1,NZ+1)),y1=Math.Min(NY,y0+rnd.Next(1,NY+1));
@@ -13,7 +13,7 @@ class V {
              for(int y=y0;y<y1;y++)for(int z=z0;z<z1;z++)for(int x=x0;x<x1;x++) d[(y*NZ+z)*NX+x]=v; } }
       if(kind==2) for(int i=0;i<d.Length;i++) if(rnd.NextDouble()<0.05) d[i]=false;              // holes
       float hMin = rnd.NextDouble()<0.5 ? 2f : 0.2f, aMin = hMin==2f ? 4f : 0.5f; int q=rnd.Next(1,33);
-      float[] sc=OccMesh.ScatoleMassime(g,(bool[])d.Clone(),hMin,q,aMin);
+      float[] sc=OccMesh.MaximalBoxes(g,(bool[])d.Clone(),hMin,q,aMin);
       int nb2=sc.Length/6; boxes+=nb2; if(nb2>maxB) maxB=nb2;
       if(sc.Length%6!=0 || nb2>q){ errors++; Console.WriteLine("count/format "+it); continue; }
       var used=new bool[d.Length];

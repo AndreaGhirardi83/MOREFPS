@@ -16,7 +16,7 @@ namespace MoreFPS
         public float[] sx = new float[20], sy = new float[20], si = new float[20];
         public float[] px = new float[4], py = new float[4], pz = new float[4];
         public float[] sc = new float[6];
-        public int poligoni;
+        public int polygons;
         // [revision 5] the 8 corners of a box transformed only once (before: 4 per face, up to 12)
         public float[] vx = new float[8], vy = new float[8], vw = new float[8];
         public float[] qx = new float[8], qy = new float[8], qi = new float[8];
@@ -28,31 +28,31 @@ namespace MoreFPS
         // [revision 22] near plane for the OCCLUDERS: the real camera one if it is beyond 1 m. The game raises its
         // near plane as the view moves away (0.5% of the distance) and mods like First Person Camera or ACME let it
         // be chosen (up to 32 m): the part of a building closer than that plane is not drawn (you see
-        // through it), so it must not occlude. Set at every calculation (AvviaLavoro), read only by the cores.
+        // through it), so it must not occlude. Set at every calculation (StartJob), read only by the cores.
         public static float nearOcc = 1f;
-        const float GUARDIA = 2f; // clipping at 2 times the field of view: coordinates always small and precise
+        const float GUARD = 2f; // clipping at 2 times the field of view: coordinates always small and precise
 
         // ------------------------------------------------------------------ raster
-        static float Fp(int piano, float x, float y, float w)
+        static float Fp(int plane, float x, float y, float w)
         {
-            switch (piano)
+            switch (plane)
             {
                 case 0: return w - nearOcc;
-                case 1: return GUARDIA * w - x;
-                case 2: return GUARDIA * w + x;
-                case 3: return GUARDIA * w - y;
-                default: return GUARDIA * w + y;
+                case 1: return GUARD * w - x;
+                case 2: return GUARD * w + x;
+                case 3: return GUARD * w - y;
+                default: return GUARD * w + y;
             }
         }
 
-        static int Ritaglia(int piano, float[] ax, float[] ay, float[] aw, int n, float[] bx, float[] by, float[] bw)
+        static int Clip(int plane, float[] ax, float[] ay, float[] aw, int n, float[] bx, float[] by, float[] bw)
         {
             int m = 0;
             for (int i = 0; i < n; i++)
             {
                 int j = i + 1 == n ? 0 : i + 1;
-                float fi = Fp(piano, ax[i], ay[i], aw[i]);
-                float fj = Fp(piano, ax[j], ay[j], aw[j]);
+                float fi = Fp(plane, ax[i], ay[i], aw[i]);
+                float fj = Fp(plane, ax[j], ay[j], aw[j]);
                 if (fi >= 0f) { bx[m] = ax[i]; by[m] = ay[i]; bw[m] = aw[i]; m++; }
                 if ((fi >= 0f) != (fj >= 0f))
                 {
@@ -70,7 +70,7 @@ namespace MoreFPS
         // plane, 2 right, 4 left, 8 above, 16 below. If all vertices of a convex polygon have a bit
         // in common, after clipping every point of it has x (or y) projected outside [0, w] ([0, h]): pixel
         // centers lie between 0.5 and w - 0.5, so it covers none of them (half a pixel of margin: rounding does not matter).
-        static int Fuori(float x, float y, float w)
+        static int Outside(float x, float y, float w)
         {
             int f = 0;
             if (w < nearOcc) f |= 1;
@@ -82,42 +82,42 @@ namespace MoreFPS
         }
 
         // FLAT convex polygon in world coordinates (L.px/py/pz, n <= 4) drawn into buffer d (w x h).
-        public static void Poligono(float[] m, float[] d, int w, int h, LocalRaster L, int n) { Poligono(m, d, w, h, L, n, 0); }
+        public static void Polygon(float[] m, float[] d, int w, int h, LocalRaster L, int n) { Polygon(m, d, w, h, L, n, 0); }
 
         // [revision 21] edges: one bit per side (bit i = side from vertex i to vertex i + 1). Along those sides only pixels
         // ENTIRELY inside are written (the center is not enough). Needed where the side is the real edge of the object (flat
         // surfaces): with the center alone, along the edge up to half a computed pixel (about 4 pixels on a
         // 4K screen) of what lies beyond would be covered. If the polygon must be clipped, the sides change: then it applies to all.
-        public static void Poligono(float[] m, float[] d, int w, int h, LocalRaster L, int n, int bordi)
+        public static void Polygon(float[] m, float[] d, int w, int h, LocalRaster L, int n, int edges)
         {
             float[] ax = L.ax, ay = L.ay, aw = L.aw, bx = L.bx, by = L.by, bw = L.bw;
-            bool tuttoDentro = true;
-            int fuori = 31;
+            bool allInside = true;
+            int outsideMask = 31;
             for (int i = 0; i < n; i++)
             {
                 float x = L.px[i], y = L.py[i], z = L.pz[i];
                 ax[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
                 ay[i] = m[4] * x + m[5] * y + m[6] * z + m[7];
                 aw[i] = m[12] * x + m[13] * y + m[14] * z + m[15];
-                if (aw[i] < nearOcc || ax[i] > GUARDIA * aw[i] || ax[i] < -GUARDIA * aw[i] || ay[i] > GUARDIA * aw[i] || ay[i] < -GUARDIA * aw[i]) tuttoDentro = false;
-                fuori &= Fuori(ax[i], ay[i], aw[i]);
+                if (aw[i] < nearOcc || ax[i] > GUARD * aw[i] || ax[i] < -GUARD * aw[i] || ay[i] > GUARD * aw[i] || ay[i] < -GUARD * aw[i]) allInside = false;
+                outsideMask &= Outside(ax[i], ay[i], aw[i]);
             }
             // [revision 5] all vertices beyond the same side of the screen (or behind the near plane): the polygon cannot
             // cover the center of any pixel. Before it went through clipping (guard band at 2 times the screen)
             // and through the row loop only to write nothing. The result in the buffer is identical.
-            if (fuori != 0) return;
-            if (!tuttoDentro)
+            if (outsideMask != 0) return;
+            if (!allInside)
             {
                 for (int p = 0; p < 5 && n >= 3; p++)
                 {
-                    n = Ritaglia(p, ax, ay, aw, n, bx, by, bw);
+                    n = Clip(p, ax, ay, aw, n, bx, by, bw);
                     float[] t;
                     t = ax; ax = bx; bx = t;
                     t = ay; ay = by; by = t;
                     t = aw; aw = bw; bw = t;
                 }
                 if (n < 3) return;
-                if (bordi != 0) bordi = -1;
+                if (edges != 0) edges = -1;
             }
             float[] sx = L.sx, sy = L.sy, si = L.si;
             for (int i = 0; i < n; i++)
@@ -127,14 +127,14 @@ namespace MoreFPS
                 sy[i] = (ay[i] * inv * 0.5f + 0.5f) * h;
                 si[i] = inv;
             }
-            L.poligoni++;
-            RasterSchermo(d, w, h, sx, sy, si, n, bordi);
+            L.polygons++;
+            RasterScreen(d, w, h, sx, sy, si, n, edges);
         }
 
         // convex polygon already projected: sx, sy in pixels, si = 1/depth
-        public static void RasterSchermo(float[] d, int w, int h, float[] sx, float[] sy, float[] si, int n) { RasterSchermo(d, w, h, sx, sy, si, n, 0); }
+        public static void RasterScreen(float[] d, int w, int h, float[] sx, float[] sy, float[] si, int n) { RasterScreen(d, w, h, sx, sy, si, n, 0); }
 
-        public static void RasterSchermo(float[] d, int w, int h, float[] sx, float[] sy, float[] si, int n, int bordi)
+        public static void RasterScreen(float[] d, int w, int h, float[] sx, float[] sy, float[] si, int n, int edges)
         {
             // signed area and choice of the largest triangle for the 1/w plane
             float area = 0f;
@@ -170,8 +170,8 @@ namespace MoreFPS
                 if (sy[i] > maxYf) maxYf = sy[i];
             }
             // the farthest point inside a pixel: 1/w is linear, the minimum lies at a corner
-            float pend = 0.5f * (Math.Abs(A) + Math.Abs(B));
-            float zVicino = 1f / invMax;   // the smallest depth this polygon can write
+            float slopeMargin = 0.5f * (Math.Abs(A) + Math.Abs(B));
+            float zNearest = 1f / invMax;   // the smallest depth this polygon can write
 
             int pyA = Math.Max(0, (int)Math.Ceiling(minYf - 0.5f));
             int pyB = Math.Min(h - 1, (int)Math.Floor(maxYf - 0.5f));
@@ -179,7 +179,7 @@ namespace MoreFPS
             {
                 float fy = py + 0.5f;
                 float xl = float.MinValue, xr = float.MaxValue;
-                bool vuota = false;
+                bool empty = false;
                 for (int i = 0; i < n; i++)
                 {
                     int j = i + 1 == n ? 0 : i + 1;
@@ -188,33 +188,33 @@ namespace MoreFPS
                     float p = ((sx[j] - sx[i]) * (fy - sy[i]) + (sy[j] - sy[i]) * sx[i]) * s;
                     // [revision 21] pixel entirely inside: the side function, moving half a pixel in x and in y from the
                     // center, changes by at most 0.5 (|dx| + |dy|); the center must be inside by at least that much
-                    if (((bordi >> i) & 1) != 0) p -= 0.5f * (Math.Abs(sx[j] - sx[i]) + Math.Abs(sy[j] - sy[i]));
+                    if (((edges >> i) & 1) != 0) p -= 0.5f * (Math.Abs(sx[j] - sx[i]) + Math.Abs(sy[j] - sy[i]));
                     if (q > 0f) { float lim = p / q; if (lim < xr) xr = lim; }
                     else if (q < 0f) { float lim = p / q; if (lim > xl) xl = lim; }
-                    else if (p < 0f) { vuota = true; break; }
+                    else if (p < 0f) { empty = true; break; }
                 }
-                if (vuota || xl > xr) continue;
+                if (empty || xl > xr) continue;
                 int pxA = Math.Max(0, (int)Math.Ceiling(xl - 0.5f));
                 int pxB = Math.Min(w - 1, (int)Math.Floor(xr - 0.5f));
                 if (pxA > pxB) continue;
-                int riga = py * w;
-                float baseRiga = B * fy + C - pend;
+                int row = py * w;
+                float rowBase = B * fy + C - slopeMargin;
                 for (int px = pxA; px <= pxB; px++)
                 {
                     // [revision 5] pixel already covered by something closer than the closest point of this polygon:
-                    // it cannot change (z >= zVicino always), the calculation is skipped. The buffer stays identical.
-                    float dk = d[riga + px];
-                    if (dk <= zVicino) continue;
-                    float inv = A * (px + 0.5f) + baseRiga;
+                    // it cannot change (z >= zNearest always), the calculation is skipped. The buffer stays identical.
+                    float dk = d[row + px];
+                    if (dk <= zNearest) continue;
+                    float inv = A * (px + 0.5f) + rowBase;
                     if (inv < invMin) inv = invMin; else if (inv > invMax) inv = invMax;
                     float z = 1f / inv;
-                    if (z < dk) d[riga + px] = z;
+                    if (z < dk) d[row + px] = z;
                 }
             }
         }
 
         // faces of a box: corners with index ix + 2*iz + 4*iy
-        static readonly int[] FACCE = {
+        static readonly int[] FACES = {
             0, 2, 6, 4,   // x-
             1, 3, 7, 5,   // x+
             0, 1, 5, 4,   // z-
@@ -231,11 +231,11 @@ namespace MoreFPS
         //     of no pixel (distant buildings smaller than a pixel): nothing to draw;
         //  3) box entirely inside the guard band: the faces are drawn from the already projected corners, without clipping.
         // Only boxes crossing the near plane or the guard band take the old path, face by face.
-        public static void Scatola(float[] m, float[] d, int w, int h, LocalRaster L, float[] c, int o, float camX, float camY, float camZ)
+        public static void TestBox(float[] m, float[] d, int w, int h, LocalRaster L, float[] c, int o, float camX, float camY, float camZ)
         {
             float[] vx = L.vx, vy = L.vy, vw = L.vw;
-            int fuori = 31;
-            bool dentro = true;
+            int outsideMask = 31;
+            bool inside = true;
             for (int v = 0; v < 8; v++)
             {
                 int k = o + v * 3;
@@ -243,17 +243,17 @@ namespace MoreFPS
                 vx[v] = m[0] * x + m[1] * y + m[2] * z + m[3];
                 vy[v] = m[4] * x + m[5] * y + m[6] * z + m[7];
                 vw[v] = m[12] * x + m[13] * y + m[14] * z + m[15];
-                if (vw[v] < nearOcc || vx[v] > GUARDIA * vw[v] || vx[v] < -GUARDIA * vw[v] || vy[v] > GUARDIA * vw[v] || vy[v] < -GUARDIA * vw[v]) dentro = false;
-                fuori &= Fuori(vx[v], vy[v], vw[v]);
+                if (vw[v] < nearOcc || vx[v] > GUARD * vw[v] || vx[v] < -GUARD * vw[v] || vy[v] > GUARD * vw[v] || vy[v] < -GUARD * vw[v]) inside = false;
+                outsideMask &= Outside(vx[v], vy[v], vw[v]);
             }
-            if (fuori != 0) return;
+            if (outsideMask != 0) return;
             float[] qx = L.qx, qy = L.qy, qi = L.qi;
-            if (dentro)
+            if (inside)
             {
                 float mnx = float.MaxValue, mxx = float.MinValue, mny = float.MaxValue, mxy = float.MinValue;
                 for (int v = 0; v < 8; v++)
                 {
-                    // same expressions as Poligono (the values in the buffer stay the same, to the bit)
+                    // same expressions as Polygon (the values in the buffer stay the same, to the bit)
                     float inv = 1f / vw[v];
                     qx[v] = (vx[v] * inv * 0.5f + 0.5f) * w;
                     qy[v] = (vy[v] * inv * 0.5f + 0.5f) * h;
@@ -271,51 +271,51 @@ namespace MoreFPS
             float[] sx = L.sx, sy = L.sy, si = L.si;
             for (int f = 0; f < 6; f++)
             {
-                float nx, ny, nz; int rif;
+                float nx, ny, nz; int refVertex;
                 switch (f)
                 {
-                    case 0: nx = -exx; ny = -exy; nz = -exz; rif = 0; break;
-                    case 1: nx = exx; ny = exy; nz = exz; rif = 1; break;
-                    case 2: nx = -ezx; ny = -ezy; nz = -ezz; rif = 0; break;
-                    case 3: nx = ezx; ny = ezy; nz = ezz; rif = 2; break;
-                    case 4: nx = -eyx; ny = -eyy; nz = -eyz; rif = 0; break;
-                    default: nx = eyx; ny = eyy; nz = eyz; rif = 4; break;
+                    case 0: nx = -exx; ny = -exy; nz = -exz; refVertex = 0; break;
+                    case 1: nx = exx; ny = exy; nz = exz; refVertex = 1; break;
+                    case 2: nx = -ezx; ny = -ezy; nz = -ezz; refVertex = 0; break;
+                    case 3: nx = ezx; ny = ezy; nz = ezz; refVertex = 2; break;
+                    case 4: nx = -eyx; ny = -eyy; nz = -eyz; refVertex = 0; break;
+                    default: nx = eyx; ny = eyy; nz = eyz; refVertex = 4; break;
                 }
-                int r = o + rif * 3;
-                float verso = nx * (camX - c[r]) + ny * (camY - c[r + 1]) + nz * (camZ - c[r + 2]);
-                if (verso <= 0f) continue;
-                if (dentro)
+                int r = o + refVertex * 3;
+                float facing = nx * (camX - c[r]) + ny * (camY - c[r + 1]) + nz * (camZ - c[r + 2]);
+                if (facing <= 0f) continue;
+                if (inside)
                 {
                     for (int k = 0; k < 4; k++)
                     {
-                        int v = FACCE[f * 4 + k];
+                        int v = FACES[f * 4 + k];
                         sx[k] = qx[v]; sy[k] = qy[v]; si[k] = qi[v];
                     }
-                    L.poligoni++;
-                    RasterSchermo(d, w, h, sx, sy, si, 4);
+                    L.polygons++;
+                    RasterScreen(d, w, h, sx, sy, si, 4);
                     continue;
                 }
                 for (int k = 0; k < 4; k++)
                 {
-                    int v = o + FACCE[f * 4 + k] * 3;
+                    int v = o + FACES[f * 4 + k] * 3;
                     L.px[k] = c[v]; L.py[k] = c[v + 1]; L.pz[k] = c[v + 2];
                 }
-                Poligono(m, d, w, h, L, 4);
+                Polygon(m, d, w, h, L, 4);
             }
         }
 
         // ------------------------------------------------------------------ pyramid and test
 
-        // [revision 5] rows [yDa, yA) of level l (from level l - 1, which must already be ready for rows
-        // 2*yDa .. 2*yA - 1): this way the first levels, the largest ones, are built by each core for its band
-        public static void PiramideRighe(float[][] pir, float[][] pirMin, int[] livW, int[] livH, int l, int yDa, int yA)
+        // [revision 5] rows [yFrom, yTo) of level l (from level l - 1, which must already be ready for rows
+        // 2*yFrom .. 2*yTo - 1): this way the first levels, the largest ones, are built by each core for its band
+        public static void PyramidRows(float[][] pyramid, float[][] minPyramid, int[] levelWidth, int[] levelHeight, int l, int yFrom, int yTo)
         {
             {
-                float[] src = pir[l - 1], dst = pir[l];
-                float[] srcM = pirMin != null ? (l == 1 ? pir[0] : pirMin[l - 1]) : null, dstM = pirMin != null ? pirMin[l] : null;
-                int sw = livW[l - 1], sh = livH[l - 1], dw = livW[l], dh = livH[l];
-                if (yA > dh) yA = dh;
-                for (int y = yDa; y < yA; y++)
+                float[] src = pyramid[l - 1], dst = pyramid[l];
+                float[] srcM = minPyramid != null ? (l == 1 ? pyramid[0] : minPyramid[l - 1]) : null, dstM = minPyramid != null ? minPyramid[l] : null;
+                int sw = levelWidth[l - 1], sh = levelHeight[l - 1], dw = levelWidth[l], dh = levelHeight[l];
+                if (yTo > dh) yTo = dh;
+                for (int y = yFrom; y < yTo; y++)
                 {
                     int ya = y * 2, yb = Math.Min(ya + 1, sh - 1);
                     for (int x = 0; x < dw; x++)
@@ -339,54 +339,54 @@ namespace MoreFPS
         }
 
         // true if the whole rectangle [x0..x1] x [y0..y1] (level 0 pixels, already inside the screen)
-        // has an occluder closer than "vicino" in front of it. Starts from a coarse level and descends only where needed.
-        // With pirMin: if a touched block is ENTIRELY farther than the object, the object is visible (fast exit).
-        public static bool TestRettangolo(float[][] pir, float[][] pirMin, int[] livW, int x0, int x1, int y0, int y1, float vicino)
+        // has an occluder closer than "near" in front of it. Starts from a coarse level and descends only where needed.
+        // With minPyramid: if a touched block is ENTIRELY farther than the object, the object is visible (fast exit).
+        public static bool TestRect(float[][] pyramid, float[][] minPyramid, int[] levelWidth, int x0, int x1, int y0, int y1, float near)
         {
-            int lev = 0, top = pir.Length - 1;
+            int lev = 0, top = pyramid.Length - 1;
             while (((x1 >> lev) - (x0 >> lev) > 3 || (y1 >> lev) - (y0 >> lev) > 3) && lev < top) lev++;
             int ty0 = y0 >> lev, ty1 = y1 >> lev, tx0 = x0 >> lev, tx1 = x1 >> lev;
-            float[] liv = pir[lev];
-            float[] livM = pirMin != null ? (lev == 0 ? pir[0] : pirMin[lev]) : null;
-            int lw = livW[lev];
-            bool tutti = true;
+            float[] levelDepth = pyramid[lev];
+            float[] minLevelBuf = minPyramid != null ? (lev == 0 ? pyramid[0] : minPyramid[lev]) : null;
+            int lw = levelWidth[lev];
+            bool allMatch = true;
             for (int ty = ty0; ty <= ty1; ty++)
                 for (int tx = tx0; tx <= tx1; tx++)
                 {
                     int k = ty * lw + tx;
-                    if (livM != null && livM[k] >= vicino) return false;
-                    if (liv[k] >= vicino) tutti = false;
+                    if (minLevelBuf != null && minLevelBuf[k] >= near) return false;
+                    if (levelDepth[k] >= near) allMatch = false;
                 }
-            if (tutti) return true;
+            if (allMatch) return true;
             int budget = 200;
             for (int ty = ty0; ty <= ty1; ty++)
                 for (int tx = tx0; tx <= tx1; tx++)
-                    if (!Coperto(pir, livW, lev, tx, ty, x0, x1, y0, y1, vicino, ref budget)) return false;
+                    if (!IsCovered(pyramid, levelWidth, lev, tx, ty, x0, x1, y0, y1, near, ref budget)) return false;
             return true;
         }
 
-        static bool Coperto(float[][] pir, int[] livW, int lev, int tx, int ty, int x0, int x1, int y0, int y1, float vicino, ref int budget)
+        static bool IsCovered(float[][] pyramid, int[] levelWidth, int lev, int tx, int ty, int x0, int x1, int y0, int y1, float near, ref int budget)
         {
-            if (pir[lev][ty * livW[lev] + tx] < vicino) return true;
+            if (pyramid[lev][ty * levelWidth[lev] + tx] < near) return true;
             if (lev == 0 || --budget <= 0) return false;
             int cl = lev - 1;
-            int cw = livW[cl], ch = pir[cl].Length / cw;
+            int cw = levelWidth[cl], ch = pyramid[cl].Length / cw;
             int ax = Math.Max(tx * 2, x0 >> cl), bx = Math.Min(Math.Min(tx * 2 + 1, x1 >> cl), cw - 1);
             int ay = Math.Max(ty * 2, y0 >> cl), by = Math.Min(Math.Min(ty * 2 + 1, y1 >> cl), ch - 1);
             for (int y = ay; y <= by; y++)
                 for (int x = ax; x <= bx; x++)
-                    if (!Coperto(pir, livW, cl, x, y, x0, x1, y0, y1, vicino, ref budget)) return false;
+                    if (!IsCovered(pyramid, levelWidth, cl, x, y, x0, x1, y0, y1, near, ref budget)) return false;
             return true;
         }
 
         // Projects n points (consecutive x,y,z). false if a point is behind the near plane.
-        public static bool Proietta(float[] m, int w, int h, float[] p, int n, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
+        public static bool Project(float[] m, int w, int h, float[] p, int n, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
         {
-            return Proietta(m, w, h, p, 0, n, out minW, out mnx, out mxx, out mny, out mxy);
+            return Project(m, w, h, p, 0, n, out minW, out mnx, out mxx, out mny, out mxy);
         }
 
         // [revision 5] as above, for points from "da" (included) to "a" (excluded)
-        public static bool Proietta(float[] m, int w, int h, float[] p, int da, int a, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
+        public static bool Project(float[] m, int w, int h, float[] p, int da, int a, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
         {
             minW = float.MaxValue; mnx = float.MaxValue; mxx = float.MinValue; mny = float.MaxValue; mxy = float.MinValue;
             for (int v = da; v < a; v++)
@@ -419,21 +419,21 @@ namespace MoreFPS
             public float mnx, mny, mnz, dx, dy, dz;
         }
 
-        static int Dim(float lato, int min, int max)
+        static int VoxelCount(float side, int min, int max)
         {
-            int n = (int)Math.Ceiling(lato / 1.0f);
+            int n = (int)Math.Ceiling(side / 1.0f);
             return n < min ? min : (n > max ? max : n);
         }
 
-        public static Grid NuovaGriglia(float mnx, float mny, float mnz, float mxx, float mxy, float mxz) { return NuovaGriglia(mnx, mny, mnz, mxx, mxy, mxz, 64); }
+        public static Grid NewGrid(float mnx, float mny, float mnz, float mxx, float mxy, float mxz) { return NewGrid(mnx, mny, mnz, mxx, mxy, mxz, 64); }
 
-        // maxPianta: maximum number of voxels per side in plan (64 = as before; the visibility analysis supports 128)
-        public static Grid NuovaGriglia(float mnx, float mny, float mnz, float mxx, float mxy, float mxz, int maxPianta)
+        // maxFootprint: maximum number of voxels per side in plan (64 = as before; the visibility analysis supports 128)
+        public static Grid NewGrid(float mnx, float mny, float mnz, float mxx, float mxy, float mxz, int maxFootprint)
         {
             Grid g = new Grid();
             g.mnx = mnx; g.mny = mny; g.mnz = mnz;
             float lx = Math.Max(mxx - mnx, 1e-3f), ly = Math.Max(mxy - mny, 1e-3f), lz = Math.Max(mxz - mnz, 1e-3f);
-            g.nx = Dim(lx, 8, maxPianta); g.ny = Dim(ly, 8, 128); g.nz = Dim(lz, 8, maxPianta);
+            g.nx = VoxelCount(lx, 8, maxFootprint); g.ny = VoxelCount(ly, 8, 128); g.nz = VoxelCount(lz, 8, maxFootprint);
             g.dx = lx / g.nx; g.dy = ly / g.ny; g.dz = lz / g.nz;
             return g;
         }
@@ -442,11 +442,11 @@ namespace MoreFPS
         // Widens the boxes up to the real surface: from every face (except the bottom) rays go outward;
         // the face advances to the first wall hit by ALL the rays (minus 5 cm). If no ray hits anything and the
         // face is on the edge of the building (wall missing toward the neighbor) it goes up to the edge.
-        public static void Cresci(float[] sc, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Grid g) { Cresci(sc, vx, vy, vz, tri, ntri, g, true); }
+        public static void Grow(float[] sc, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Grid g) { Grow(sc, vx, vy, vz, tri, ntri, g, true); }
 
-        // [revision 9] finoAlBordo = false: a face that finds no wall does NOT advance up to the edge of the model
+        // [revision 9] upToEdge = false: a face that finds no wall does NOT advance up to the edge of the model
         // (the "wall missing toward the neighbor" rule applies to row buildings, not to a free-standing object)
-        public static void Cresci(float[] sc, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Grid g, bool finoAlBordo)
+        public static void Grow(float[] sc, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Grid g, bool upToEdge)
         {
             const float MAX = 2.5f;
             float[] bmn = { g.mnx, g.mny, g.mnz };
@@ -483,11 +483,11 @@ namespace MoreFPS
                         if (Math.Max(W[i0], Math.Max(W[i1], W[i2])) < v0 - 0.05f || Math.Min(W[i0], Math.Min(W[i1], W[i2])) > v1 + 0.05f) continue;
                         cand.Add(t);
                     }
-                    float passo = cand.Count > 2000 ? 1f : 0.5f;
-                    int nu = Math.Min(24, Math.Max(1, (int)Math.Ceiling((u1 - u0) / passo)));
-                    int nv = Math.Min(24, Math.Max(1, (int)Math.Ceiling((v1 - v0) / passo)));
+                    float step = cand.Count > 2000 ? 1f : 0.5f;
+                    int nu = Math.Min(24, Math.Max(1, (int)Math.Ceiling((u1 - u0) / step)));
+                    int nv = Math.Min(24, Math.Max(1, (int)Math.Ceiling((v1 - v0) / step)));
                     float tMin = float.MaxValue;
-                    int mancati = 0, totali = 0;
+                    int missed = 0, totals = 0;
                     for (int iu = 0; iu <= nu; iu++)
                         for (int iv = 0; iv <= nv; iv++)
                         {
@@ -496,26 +496,26 @@ namespace MoreFPS
                             foreach (int t in cand)
                             {
                                 float h;
-                                if (!Colpisce(V[a], V[u], V[v], tri[t], tri[t + 1], tri[t + 2], pu, pv, out h)) continue;
+                                if (!Hits(V[a], V[u], V[v], tri[t], tri[t + 1], tri[t + 2], pu, pv, out h)) continue;
                                 float dist = (h - p0) * sgn;
                                 if (dist < -0.01f || dist > L) continue;
                                 if (dist < best) best = dist;
                             }
-                            totali++;
-                            if (best == float.MaxValue) mancati++;
+                            totals++;
+                            if (best == float.MaxValue) missed++;
                             else if (best < tMin) tMin = best;
                         }
-                    float nuovo;
-                    if (mancati == 0) nuovo = Math.Max(0f, Math.Min(tMin, lb) - 0.05f);
-                    else if (finoAlBordo && mancati == totali && a != 1 && lb <= MAX) nuovo = lb;
+                    float newSide;
+                    if (missed == 0) newSide = Math.Max(0f, Math.Min(tMin, lb) - 0.05f);
+                    else if (upToEdge && missed == totals && a != 1 && lb <= MAX) newSide = lb;
                     else continue;
-                    if (sgn > 0) sc[b + 3 + a] += nuovo; else sc[b + a] -= nuovo;
+                    if (sgn > 0) sc[b + 3 + a] += newSide; else sc[b + a] -= newSide;
                 }
             }
         }
 
         // does the ray parallel to axis "a" through (pu, pv) cross the triangle? h = coordinate on axis a
-        static bool Colpisce(float[] A, float[] U, float[] W, int i0, int i1, int i2, float pu, float pv, out float h)
+        static bool Hits(float[] A, float[] U, float[] W, int i0, int i1, int i2, float pu, float pv, out float h)
         {
             h = 0f;
             float u0 = U[i0], v0 = W[i0], u1 = U[i1], v1 = W[i1], u2 = U[i2], v2 = W[i2];
@@ -547,31 +547,31 @@ namespace MoreFPS
         // parameters + working memory of ONE analysis (one object per thread / per building)
         public sealed class Vis
         {
-            public int direzioni = 200;        // K0: base directions on the sphere (Fibonacci), about 15 degrees apart
-            public int livelliMax = 4;         // successive refinements (each level halves the angle) around the directions that "enter"
-            public int direzioniMax = 1500;    // cap on the total number of directions
-            public float aperturaMin = 1f;     // meters: beams entering through openings wider than this are followed all the way
-            public float raggioApertura = 2f;  // meters: around the line the edge of the opening is searched within this radius
+            public int directions = 200;        // K0: base directions on the sphere (Fibonacci), about 15 degrees apart
+            public int maxLevels = 4;         // successive refinements (each level halves the angle) around the directions that "enter"
+            public int maxDirections = 1500;    // cap on the total number of directions
+            public float minOpening = 1f;     // meters: beams entering through openings wider than this are followed all the way
+            public float openingRadius = 2f;  // meters: around the line the edge of the opening is searched within this radius
             public float pixel = 0f;           // side of a map pixel, in meters; 0 = automatic (0.25 m, up to 0.5 m for large ones)
-            public int latoMax = 384;          // maximum side of the map: beyond it, the pixel gets larger
+            public int maxSide = 384;          // maximum side of the map: beyond it, the pixel gets larger
             public float triMin = 0f;          // triangles whose longest side is below triMin * pixel are skipped (details: they cost time, not light)
-            internal int[] utili; internal int nutili; internal int[] utiliDi;
-            public float crepa = 0.03f;        // meters: triangles are enlarged by this much on the edges (closes cracks up to 2*crepa between pieces)
-            public float aperturaChiusa = 0f;  // CONSERVATIVE CHOICE, in meters: openings narrower than this count as closed (0 = none)
-            internal int chiusura;
-            public int margine = 0;            // extra pixels around the voxel footprint
-            public bool unaFaccia = true;      // true: only faces turned toward the viewer stop the view (as in the game)
+            internal int[] useful; internal int usefulCount; internal int[] usefulOf;
+            public float crack = 0.03f;        // meters: triangles are enlarged by this much on the edges (closes cracks up to 2*crack between pieces)
+            public float closedOpening = 0f;  // CONSERVATIVE CHOICE, in meters: openings narrower than this count as closed (0 = none)
+            internal int closing;
+            public int margin = 0;            // extra pixels around the voxel footprint
+            public bool oneSided = true;      // true: only faces turned toward the viewer stop the view (as in the game)
             public float elevMax = 90f;        // degrees: only views that go down to this angle below the horizon are tested
-            public float elevSu = 90f;         // degrees: and that go up to this angle above the horizon (90 and 90 = all: boxes always valid)
+            public float elevUp = 90f;         // degrees: and that go up to this angle above the horizon (90 and 90 = all: boxes always valid)
             // [revision 9] true = there is terrain under the model (buildings): an opaque plane at the bottom of the bbox stops the
             // lines coming up from below. false = object that can be raised or rotated (Procedural Objects not
             // resting on the terrain): it is also viewed from below, a model without a bottom stays "open".
-            public bool suolo = true;
+            public bool ground = true;
 
             // memory
             public float[] D; internal float[] A, B, C, M;    // depth (then filtered), two scratch buffers, unfiltered copy, surrounding minimum
             public double[] dir = new double[0]; public byte[] dlev = new byte[0]; public int nd;   // list of the directions used (x,y,z) and their level
-            public int[] perLivello = new int[8];
+            public int[] perLevel = new int[8];
             internal float[] px, py, pz;       // projected vertices
             internal int W, H, pad;
             internal float p;                  // effective pixel
@@ -579,7 +579,7 @@ namespace MoreFPS
         }
 
         // direction i of K (where the camera looks); Fibonacci spiral
-        public static void Direzione(int i, int K, out double x, out double y, out double z)
+        public static void Direction(int i, int K, out double x, out double y, out double z)
         {
             double t = (i + 0.5) / K;
             y = 1.0 - 2.0 * t;
@@ -588,61 +588,61 @@ namespace MoreFPS
         }
 
         // angular distance between neighboring directions at the given level
-        static double PassoAngolo(Vis v, int livello)
+        static double AngleStep(Vis v, int level)
         {
-            return Math.Sqrt(8.0 * Math.PI / (Math.Sqrt(3.0) * v.direzioni)) / (1 << livello);
+            return Math.Sqrt(8.0 * Math.PI / (Math.Sqrt(3.0) * v.directions)) / (1 << level);
         }
 
-        static void AggiungiDir(Vis v, double x, double y, double z, int livello)
+        static void AddDirection(Vis v, double x, double y, double z, int level)
         {
             if (v.nd * 3 + 3 > v.dir.Length) { Array.Resize(ref v.dir, Math.Max(600, v.dir.Length * 2)); Array.Resize(ref v.dlev, v.dir.Length / 3); }
-            v.dir[v.nd * 3] = x; v.dir[v.nd * 3 + 1] = y; v.dir[v.nd * 3 + 2] = z; v.dlev[v.nd] = (byte)livello; v.nd++;
-            v.perLivello[livello]++;
+            v.dir[v.nd * 3] = x; v.dir[v.nd * 3 + 1] = y; v.dir[v.nd * 3 + 2] = z; v.dlev[v.nd] = (byte)level; v.nd++;
+            v.perLevel[level]++;
         }
 
         // six directions around the given one, at half the step of its level (skipping those already present)
-        static void Figlie(Vis v, int k)
+        static void AddChildDirections(Vis v, int k)
         {
             double dx = v.dir[k * 3], dy = v.dir[k * 3 + 1], dz = v.dir[k * 3 + 2];
-            int liv = v.dlev[k] + 1;
-            double passo = PassoAngolo(v, liv), tg = Math.Tan(passo);
+            int levelIdx = v.dlev[k] + 1;
+            double step = AngleStep(v, levelIdx), tg = Math.Tan(step);
             double rx, ry, rz;
             if (Math.Abs(dy) < 0.9) { rx = -dz; ry = 0; rz = dx; } else { rx = 0; ry = dz; rz = -dy; }
             double l = Math.Sqrt(rx * rx + ry * ry + rz * rz); rx /= l; ry /= l; rz /= l;
             double ux = dy * rz - dz * ry, uy = dz * rx - dx * rz, uz = dx * ry - dy * rx;
-            double cosVicino = Math.Cos(passo * 0.4);
+            double cosNear = Math.Cos(step * 0.4);
             for (int i = 0; i < 6; i++)
             {
-                double an = (i + 0.5 * (liv & 1)) * Math.PI / 3.0, c = Math.Cos(an) * tg, sn = Math.Sin(an) * tg;
+                double an = (i + 0.5 * (levelIdx & 1)) * Math.PI / 3.0, c = Math.Cos(an) * tg, sn = Math.Sin(an) * tg;
                 double x = dx + c * rx + sn * ux, y = dy + c * ry + sn * uy, z = dz + c * rz + sn * uz;
                 l = Math.Sqrt(x * x + y * y + z * z); x /= l; y /= l; z /= l;
-                bool doppia = false;
-                for (int j = 0; j < v.nd && !doppia; j++)
-                    if (v.dlev[j] >= liv - 1 && v.dir[j * 3] * x + v.dir[j * 3 + 1] * y + v.dir[j * 3 + 2] * z > cosVicino) doppia = true;
-                if (!doppia && v.nd < v.direzioniMax) AggiungiDir(v, x, y, z, liv);
+                bool doubled = false;
+                for (int j = 0; j < v.nd && !doubled; j++)
+                    if (v.dlev[j] >= levelIdx - 1 && v.dir[j * 3] * x + v.dir[j * 3 + 1] * y + v.dir[j * 3 + 2] * z > cosNear) doubled = true;
+                if (!doubled && v.nd < v.maxDirections) AddDirection(v, x, y, z, levelIdx);
             }
         }
 
-        static void Riserva(Vis v, Grid g, int nvert)
+        static void Reserve(Vis v, Grid g, int nvert)
         {
             double lx = g.dx * g.nx, ly = g.dy * g.ny, lz = g.dz * g.nz;
             double diag = Math.Sqrt(lx * lx + ly * ly + lz * lz);
             float pixel = v.pixel;
             if (pixel <= 0f) { pixel = (float)(diag / 256.0); if (pixel < 0.25f) pixel = 0.25f; else if (pixel > 0.5f) pixel = 0.5f; }
             v.p = pixel;
-            if (diag / v.p > v.latoMax) v.p = (float)(diag / v.latoMax);
+            if (diag / v.p > v.maxSide) v.p = (float)(diag / v.maxSide);
             double vox = Math.Sqrt(g.dx * g.dx + g.dy * g.dy + g.dz * g.dz);
-            v.chiusura = v.aperturaChiusa > 0f ? Math.Max(1, (int)Math.Round(v.aperturaChiusa / (2f * v.p))) : 0;
-            v.pad = Math.Max((int)Math.Ceiling(0.5 * vox / v.p) + v.margine, (int)Math.Ceiling(v.raggioApertura / v.p)) + v.chiusura + 3;
-            int lato = (int)Math.Ceiling(diag / v.p) + 2 * v.pad + 2;
-            if (v.D == null || v.D.Length < lato * lato) { v.D = new float[lato * lato]; v.C = new float[lato * lato]; v.M = new float[lato * lato]; v.A = new float[lato + 8]; v.B = new float[lato + 8]; }
+            v.closing = v.closedOpening > 0f ? Math.Max(1, (int)Math.Round(v.closedOpening / (2f * v.p))) : 0;
+            v.pad = Math.Max((int)Math.Ceiling(0.5 * vox / v.p) + v.margin, (int)Math.Ceiling(v.openingRadius / v.p)) + v.closing + 3;
+            int side = (int)Math.Ceiling(diag / v.p) + 2 * v.pad + 2;
+            if (v.D == null || v.D.Length < side * side) { v.D = new float[side * side]; v.C = new float[side * side]; v.M = new float[side * side]; v.A = new float[side + 8]; v.B = new float[side + 8]; }
             if (v.px == null || v.px.Length < nvert) { v.px = new float[nvert]; v.py = new float[nvert]; v.pz = new float[nvert]; }
         }
 
         // triangles worth drawing: not degenerate and not tiny (removing some can only show more: conservative)
-        static void Utili(Vis v, float[] vx, float[] vy, float[] vz, int[] tri, int ntri)
+        static void FindUseful(Vis v, float[] vx, float[] vy, float[] vz, int[] tri, int ntri)
         {
-            if (v.utiliDi == tri && v.utili != null) return;
+            if (v.usefulOf == tri && v.useful != null) return;
             int[] u = new int[ntri]; int n = 0;
             float lim = v.triMin * v.p; lim *= lim;
             for (int t = 0; t + 2 < ntri * 3; t += 3)
@@ -654,12 +654,12 @@ namespace MoreFPS
                 float mx = l1 > l2 ? (l1 > l3 ? l1 : l3) : (l2 > l3 ? l2 : l3);
                 if (mx >= lim) u[n++] = t;
             }
-            v.utili = u; v.nutili = n; v.utiliDi = tri;
+            v.useful = u; v.usefulCount = n; v.usefulOf = tri;
         }
 
         // Depth map for direction (dx,dy,dz): in v.D the distance (along the direction) of the first occluder
         // of every line through a pixel center; +inf = no occluder. Then the "closing" of the cracks.
-        static void Mappa(Vis v, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, double dx, double dy, double dz)
+        static void MapDepth(Vis v, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, double dx, double dy, double dz)
         {
             // basis: r x u = d
             double ax = Math.Abs(dx), ay = Math.Abs(dy), az = Math.Abs(dz);
@@ -697,19 +697,19 @@ namespace MoreFPS
                 PY[i] = x * fux + y * fuy + z * fuz - fu0;
                 PZ[i] = x * fdx + y * fdy + z * fdz;
             }
-            bool una = v.unaFaccia; float grasso = v.crepa / p;
-            int[] ut = v.utili; int nu = v.nutili;
+            bool oneSidedNow = v.oneSided; float enlarged = v.crack / p;
+            int[] ut = v.useful; int nu = v.usefulCount;
             for (int i = 0; i < nu; i++)
             {
                 int t = ut[i];
                 int a = tri[t], b = tri[t + 1], c = tri[t + 2];
                 float x0 = PX[a], y0 = PY[a], x1 = PX[b], y1 = PY[b], x2 = PX[c], y2 = PY[c];
                 float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-                if (una && area >= -1e-9f) continue;                    // face turned the other way
-                Triangolo(D, W, H, x0, y0, PZ[a], x1, y1, PZ[b], x2, y2, PZ[c], una, grasso);
+                if (oneSidedNow && area >= -1e-9f) continue;                    // face turned the other way
+                Triangle(D, W, H, x0, y0, PZ[a], x1, y1, PZ[b], x2, y2, PZ[c], oneSidedNow, enlarged);
             }
             // the terrain under the building: no looking from underground (stops lines coming up from the bottom of the bbox)
-            if (v.suolo)
+            if (v.ground)
             {
                 float y0 = g.mny;
                 float x0 = g.mnx, x1 = (float)(g.mnx + lx), z0 = g.mnz, z1 = (float)(g.mnz + lz);
@@ -717,28 +717,28 @@ namespace MoreFPS
                 float q1x = x1 * frx + y0 * fry + z0 * frz - fr0, q1y = x1 * fux + y0 * fuy + z0 * fuz - fu0, q1z = x1 * fdx + y0 * fdy + z0 * fdz;
                 float q2x = x1 * frx + y0 * fry + z1 * frz - fr0, q2y = x1 * fux + y0 * fuy + z1 * fuz - fu0, q2z = x1 * fdx + y0 * fdy + z1 * fdz;
                 float q3x = x0 * frx + y0 * fry + z1 * frz - fr0, q3y = x0 * fux + y0 * fuy + z1 * fuz - fu0, q3z = x0 * fdx + y0 * fdy + z1 * fdz;
-                Triangolo(D, W, H, q0x, q0y, q0z, q1x, q1y, q1z, q2x, q2y, q2z, false, 0f);
-                Triangolo(D, W, H, q0x, q0y, q0z, q2x, q2y, q2z, q3x, q3y, q3z, false, 0f);
+                Triangle(D, W, H, q0x, q0y, q0z, q1x, q1y, q1z, q2x, q2y, q2z, false, 0f);
+                Triangle(D, W, H, q0x, q0y, q0z, q2x, q2y, q2z, q3x, q3y, q3z, false, 0f);
             }
             // closing (first the minimum, then the maximum): a hole up to 2*c pixels wide takes the depth of the edge
-            int cc = v.chiusura;
+            int cc = v.closing;
             if (cc > 0)
             {
-                Filtro(D, v.A, v.B, W, H, cc, cc, false);
-                Filtro(D, v.A, v.B, W, H, cc, cc, true);
+                Filter(D, v.A, v.B, W, H, cc, cc, false);
+                Filter(D, v.A, v.B, W, H, cc, cc, true);
             }
         }
 
         // triangle already projected: covers the pixels whose CENTER falls inside; exact depth at the pixel center
-        static void Triangolo(float[] D, int W, int H, float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, bool soloFronte, float grasso)
+        static void Triangle(float[] D, int W, int H, float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, bool frontOnly, float enlarged)
         {
             float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);   // = n . d (in pixel^2): front if < 0
-            if (soloFronte) { if (area >= -1e-9f) return; }
+            if (frontOnly) { if (area >= -1e-9f) return; }
             else if (area > -1e-9f && area < 1e-9f) return;
             float mnx = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2), mxx = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
             float mny = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2), mxy = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
             // pixels whose center can fall in the triangle (positive coordinates: truncation acts as "floor")
-            float ax0 = mnx - grasso + 0.5f, ax1 = mxx + grasso + 0.5f, ay0 = mny - grasso + 0.5f, ay1 = mxy + grasso + 0.5f;
+            float ax0 = mnx - enlarged + 0.5f, ax1 = mxx + enlarged + 0.5f, ay0 = mny - enlarged + 0.5f, ay1 = mxy + enlarged + 0.5f;
             if (ax1 < 1f || ay1 < 1f) return;
             int ix0 = ax0 <= 0f ? 0 : (int)ax0, ix1 = (int)ax1 - 1;
             int iy0 = ay0 <= 0f ? 0 : (int)ay0, iy1 = (int)ay1 - 1;
@@ -754,17 +754,17 @@ namespace MoreFPS
             float e0a = (y1 - y0) * -s, e0b = (x1 - x0) * s, e0c = -(e0a * x0 + e0b * y0);
             float e1a = (y2 - y1) * -s, e1b = (x2 - x1) * s, e1c = -(e1a * x1 + e1b * y1);
             float e2a = (y0 - y2) * -s, e2b = (x0 - x2) * s, e2c = -(e2a * x2 + e2b * y2);
-            // tolerance: "grasso" pixels of distance from the side (the edge function equals distance * side length)
+            // tolerance: "enlarged" pixels of distance from the side (the edge function equals distance * side length)
             float E0 = -1e-4f, E1 = -1e-4f, E2 = -1e-4f;
-            if (grasso > 0f)
+            if (enlarged > 0f)
             {
                 // side length overestimated with |a|+|b| (no square roots)
-                E0 -= grasso * ((e0a < 0f ? -e0a : e0a) + (e0b < 0f ? -e0b : e0b)); E1 -= grasso * ((e1a < 0f ? -e1a : e1a) + (e1b < 0f ? -e1b : e1b)); E2 -= grasso * ((e2a < 0f ? -e2a : e2a) + (e2b < 0f ? -e2b : e2b));
+                E0 -= enlarged * ((e0a < 0f ? -e0a : e0a) + (e0b < 0f ? -e0b : e0b)); E1 -= enlarged * ((e1a < 0f ? -e1a : e1a) + (e1b < 0f ? -e1b : e1b)); E2 -= enlarged * ((e2a < 0f ? -e2a : e2a) + (e2b < 0f ? -e2b : e2b));
             }
             for (int y = iy0; y <= iy1; y++)
             {
                 float fy = y + 0.5f;
-                int riga = y * W;
+                int row = y * W;
                 float w0 = e0a * (ix0 + 0.5f) + e0b * fy + e0c, w1 = e1a * (ix0 + 0.5f) + e1b * fy + e1c, w2 = e2a * (ix0 + 0.5f) + e2b * fy + e2c;
                 float z = z0 + A * (ix0 + 0.5f - x0) + B * (fy - y0);
                 for (int x = ix0; x <= ix1; x++)
@@ -772,7 +772,7 @@ namespace MoreFPS
                     if (w0 >= E0 && w1 >= E1 && w2 >= E2)
                     {
                         float q = z < zmin ? zmin : (z > zmax ? zmax : z);
-                        if (q < D[riga + x]) D[riga + x] = q;
+                        if (q < D[row + x]) D[row + x] = q;
                     }
                     w0 += e0a; w1 += e1a; w2 += e2a; z += A;
                 }
@@ -780,74 +780,74 @@ namespace MoreFPS
         }
 
         // maximum (or minimum) over a (2*rx+1) x (2*ry+1) window, in place on D; A and B are scratch buffers. Border: +inf.
-        static void Filtro(float[] D, float[] A, float[] B, int W, int H, int rx, int ry, bool massimo)
+        static void Filter(float[] D, float[] A, float[] B, int W, int H, int rx, int ry, bool maximum)
         {
             // rows: D -> A
             if (rx > 0)
             {
-                for (int y = 0; y < H; y++) Filtro1D(D, y * W, 1, W, rx, massimo, A, B);
+                for (int y = 0; y < H; y++) Filter1D(D, y * W, 1, W, rx, maximum, A, B);
             }
             if (ry > 0)
             {
-                for (int x = 0; x < W; x++) Filtro1D(D, x, W, H, ry, massimo, A, B);
+                for (int x = 0; x < W; x++) Filter1D(D, x, W, H, ry, maximum, A, B);
             }
         }
 
         // van Herk / Gil-Werman: 3 comparisons per element, whatever the radius. Outside the array it is +inf.
-        static void Filtro1D(float[] D, int o, int passo, int n, int R, bool massimo, float[] G, float[] Hh)
+        static void Filter1D(float[] D, int o, int step, int n, int R, bool maximum, float[] G, float[] Hh)
         {
             int w = 2 * R + 1;
             if (n < w) { return; }
             // G[i]: extreme from the start of the block up to i; Hh[i]: from i to the end of the block
             for (int i = 0; i < n; i++)
             {
-                float a = D[o + i * passo];
-                if (i % w == 0) G[i] = a; else { float q = G[i - 1]; G[i] = massimo ? (a > q ? a : q) : (a < q ? a : q); }
+                float a = D[o + i * step];
+                if (i % w == 0) G[i] = a; else { float q = G[i - 1]; G[i] = maximum ? (a > q ? a : q) : (a < q ? a : q); }
             }
             for (int i = n - 1; i >= 0; i--)
             {
-                float a = D[o + i * passo];
-                if (i == n - 1 || (i + 1) % w == 0) Hh[i] = a; else { float q = Hh[i + 1]; Hh[i] = massimo ? (a > q ? a : q) : (a < q ? a : q); }
+                float a = D[o + i * step];
+                if (i == n - 1 || (i + 1) % w == 0) Hh[i] = a; else { float q = Hh[i + 1]; Hh[i] = maximum ? (a > q ? a : q) : (a < q ? a : q); }
             }
             for (int i = 0; i < n; i++)
             {
                 float r;
-                if (i < R || i >= n - R) r = massimo ? float.PositiveInfinity : (i < R ? G[Math.Min(i + R, n - 1)] : Hh[i - R]);
-                else { float a = Hh[i - R], b = G[i + R]; r = massimo ? (a > b ? a : b) : (a < b ? a : b); }
-                D[o + i * passo] = r;
+                if (i < R || i >= n - R) r = maximum ? float.PositiveInfinity : (i < R ? G[Math.Min(i + R, n - 1)] : Hh[i - R]);
+                else { float a = Hh[i - R], b = G[i + R]; r = maximum ? (a > b ? a : b) : (a < b ? a : b); }
+                D[o + i * step] = r;
             }
         }
 
         // ------------------------------------------------------------------ step 1: voxels hidden from every direction
         // Returns, on grid g, the voxels that none of the K directions reaches (whole: the entire voxel footprint
-        // must be behind an occluder). "Superficie" is not needed: a voxel inside a solid wall is interior too.
-        public static bool[] InternoVisibile(Grid g, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Vis v)
+        // must be behind an occluder). No separate surface pass: a voxel inside a solid wall is interior too.
+        public static bool[] VisibleInterior(Grid g, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Vis v)
         {
             int NX = g.nx, NY = g.ny, NZ = g.nz, N = NX * NY * NZ;
-            Riserva(v, g, vx.Length);
-            Utili(v, vx, vy, vz, tri, ntri);
-            int[] att = new int[N]; int na = 0;      // voxels still to follow (seen fewer than 3 times): x | z << 8 | y << 16
-            for (int y = 0; y < NY; y++) for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) att[na++] = x | (z << 8) | (y << 16);
+            Reserve(v, g, vx.Length);
+            FindUseful(v, vx, vy, vz, tri, ntri);
+            int[] pending = new int[N]; int na = 0;      // voxels still to follow (seen fewer than 3 times): x | z << 8 | y << 16
+            for (int y = 0; y < NY; y++) for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) pending[na++] = x | (z << 8) | (y << 16);
             // for each voxel: how many directions see it (up to 3) and the first two (direction, distance traveled inside)
-            byte[] visto = new byte[N];
+            byte[] seen = new byte[N];
             int[] ed = new int[2 * N]; float[] ep = new float[2 * N];
-            v.nd = 0; for (int i = 0; i < v.perLivello.Length; i++) v.perLivello[i] = 0;
-            for (int k = 0; k < v.direzioni; k++) { double x, y, z; Direzione(k, v.direzioni, out x, out y, out z); AggiungiDir(v, x, y, z, 0); }
-            double sinMax = Math.Sin(v.elevMax * Math.PI / 180.0), sinSu = Math.Sin(v.elevSu * Math.PI / 180.0);
+            v.nd = 0; for (int i = 0; i < v.perLevel.Length; i++) v.perLevel[i] = 0;
+            for (int k = 0; k < v.directions; k++) { double x, y, z; Direction(k, v.directions, out x, out y, out z); AddDirection(v, x, y, z, 0); }
+            double sinMax = Math.Sin(v.elevMax * Math.PI / 180.0), sinUp = Math.Sin(v.elevUp * Math.PI / 180.0);
             float[] D = v.D, C = v.C, M = v.M;
             double[] o = new double[3], d = new double[3];
             float[] vb = new float[6];
             double bx1 = g.mnx + g.dx * NX, by1 = g.mny + g.dy * NY, bz1 = g.mnz + g.dz * NZ;
-            bool[] segnata = new bool[v.direzioniMax + 8];
-            int fatto = 0;
-            for (int livello = 0; livello <= v.livelliMax && fatto < v.nd && na > 0; livello++)
+            bool[] marked = new bool[v.maxDirections + 8];
+            int done = 0;
+            for (int level = 0; level <= v.maxLevels && done < v.nd && na > 0; level++)
             {
-                int primo = fatto, ultimo = v.nd;
-                for (int k = primo; k < ultimo && na > 0; k++)
+                int first = done, last = v.nd;
+                for (int k = first; k < last && na > 0; k++)
                 {
                     double dx = v.dir[k * 3], dy = v.dir[k * 3 + 1], dz = v.dir[k * 3 + 2];
-                    if (-dy > sinMax + 1e-9 || dy > sinSu + 1e-9) continue;       // view steeper than allowed
-                    Mappa(v, g, vx, vy, vz, tri, dx, dy, dz);
+                    if (-dy > sinMax + 1e-9 || dy > sinUp + 1e-9) continue;       // view steeper than allowed
+                    MapDepth(v, g, vx, vy, vz, tri, dx, dy, dz);
                     float p = v.p; double ip = 1.0 / p;
                     int W = v.W, H = v.H;
                     Array.Copy(D, C, W * H);
@@ -855,9 +855,9 @@ namespace MoreFPS
                     double hr = 0.5 * (Math.Abs(v.rx) * g.dx + Math.Abs(v.ry) * g.dy + Math.Abs(v.rz) * g.dz);
                     double hu = 0.5 * (Math.Abs(v.ux) * g.dx + Math.Abs(v.uy) * g.dy + Math.Abs(v.uz) * g.dz);
                     double hd = 0.5 * (Math.Abs(dx) * g.dx + Math.Abs(dy) * g.dy + Math.Abs(dz) * g.dz);
-                    int ra = (int)Math.Ceiling(hr * ip) + v.margine, rb = (int)Math.Ceiling(hu * ip) + v.margine;
-                    Filtro(D, v.A, v.B, W, H, ra, rb, true);
-                    bool minimoPronto = false;
+                    int ra = (int)Math.Ceiling(hr * ip) + v.margin, rb = (int)Math.Ceiling(hu * ip) + v.margin;
+                    Filter(D, v.A, v.B, W, H, ra, rb, true);
+                    bool minimumReady = false;
                     // voxel center (0,0,0) and steps
                     double c0x = g.mnx + 0.5 * g.dx, c0y = g.mny + 0.5 * g.dy, c0z = g.mnz + 0.5 * g.dz;
                     float bR = (float)((c0x * v.rx + c0y * v.ry + c0z * v.rz - v.r0) * ip), bU = (float)((c0x * v.ux + c0y * v.uy + c0z * v.uz - v.u0) * ip);
@@ -865,170 +865,170 @@ namespace MoreFPS
                     float rX = (float)(v.rx * g.dx * ip), rY = (float)(v.ry * g.dy * ip), rZ = (float)(v.rz * g.dz * ip);
                     float uX = (float)(v.ux * g.dx * ip), uY = (float)(v.uy * g.dy * ip), uZ = (float)(v.uz * g.dz * ip);
                     float dX = (float)(dx * g.dx), dY = (float)(dy * g.dy), dZ = (float)(dz * g.dz);
-                    float hrp = (float)(hr * ip) + v.margine, hup = (float)(hu * ip) + v.margine;
+                    float hrp = (float)(hr * ip) + v.margin, hup = (float)(hu * ip) + v.margin;
                     d[0] = dx; d[1] = dy; d[2] = dz;
                     int m = 0;
                     for (int i = 0; i < na; i++)
                     {
-                        int q = att[i];
+                        int q = pending[i];
                         int x = q & 255, z = (q >> 8) & 255, y = q >> 16;
                         float fx = bR + x * rX + y * rY + z * rZ, fy = bU + x * uX + y * uY + z * uZ;
                         float zv = bD + x * dX + y * dY + z * dZ;          // closest point of the voxel
-                        if (D[(int)fy * W + (int)fx] <= zv) { att[m++] = q; continue; }   // the whole rectangle is covered: hidden
+                        if (D[(int)fy * W + (int)fx] <= zv) { pending[m++] = q; continue; }   // the whole rectangle is covered: hidden
                         // exact test: the lines (pixel centers) that REALLY cross the voxel
                         int ix0 = (int)Math.Ceiling(fx - hrp - 0.5f), ix1 = (int)Math.Floor(fx + hrp - 0.5f);
                         int iy0 = (int)Math.Ceiling(fy - hup - 0.5f), iy1 = (int)Math.Floor(fy + hup - 0.5f);
-                        int dove = -1;
-                        bool pronto = false;
-                        for (int py = iy0; py <= iy1 && dove < 0; py++)
+                        int where = -1;
+                        bool ready = false;
+                        for (int py = iy0; py <= iy1 && where < 0; py++)
                         {
-                            int riga = py * W;
+                            int row = py * W;
                             for (int px = ix0; px <= ix1; px++)
                             {
-                                float zo = C[riga + px];
+                                float zo = C[row + px];
                                 if (zo <= zv) continue;
-                                if (!pronto)
+                                if (!ready)
                                 {
                                     vb[0] = g.mnx + x * g.dx; vb[1] = g.mny + y * g.dy; vb[2] = g.mnz + z * g.dz;
-                                    vb[3] = vb[0] + g.dx; vb[4] = vb[1] + g.dy; vb[5] = vb[2] + g.dz; pronto = true;
+                                    vb[3] = vb[0] + g.dx; vb[4] = vb[1] + g.dy; vb[5] = vb[2] + g.dz; ready = true;
                                 }
                                 double pr = v.r0 + (px + 0.5) * p, pu = v.u0 + (py + 0.5) * p;
                                 o[0] = pr * v.rx + pu * v.ux; o[1] = pr * v.ry + pu * v.uy; o[2] = pr * v.rz + pu * v.uz;
                                 double t0, t1;
-                                if (!RettaScatola(vb, 0, o, d, out t0, out t1)) continue;
-                                if (zo > t0 + 1e-3) { dove = riga + px; break; }
+                                if (!LineBox(vb, 0, o, d, out t0, out t1)) continue;
+                                if (zo > t0 + 1e-3) { where = row + px; break; }
                             }
                         }
-                        if (dove < 0) { att[m++] = q; continue; }
+                        if (where < 0) { pending[m++] = q; continue; }
                         // seen from this direction: recorded (direction, distance traveled INSIDE the building before arriving here)
                         int iv = (y * NZ + z) * NX + x;
-                        int quanti = visto[iv];
+                        int timesSeen = seen[iv];
                         // beam at least 2 x 2 pixels wide? Blades of light passing through a thin crack still
                         // "see" the voxel, but they do not deserve refining the directions.
-                        bool largo = false;
-                        if (quanti < 2)
+                        bool widest = false;
+                        if (timesSeen < 2)
                         {
-                            for (int qy = -1; qy <= 0 && !largo; qy++)
-                                for (int qx = -1; qx <= 0 && !largo; qx++)
+                            for (int qy = -1; qy <= 0 && !widest; qy++)
+                                for (int qx = -1; qx <= 0 && !widest; qx++)
                                 {
-                                    int b0 = dove + qy * W + qx;
-                                    if (C[b0] > zv && C[b0 + 1] > zv && C[b0 + W] > zv && C[b0 + W + 1] > zv) largo = true;
+                                    int b0 = where + qy * W + qx;
+                                    if (C[b0] > zv && C[b0 + 1] > zv && C[b0 + W] > zv && C[b0 + W + 1] > zv) widest = true;
                                 }
-                            if (!largo) { ed[2 * iv + quanti] = k; ep[2 * iv + quanti] = 0f; }
+                            if (!widest) { ed[2 * iv + timesSeen] = k; ep[2 * iv + timesSeen] = 0f; }
                         }
-                        if (largo)
+                        if (widest)
                         {
-                            if (!minimoPronto)
+                            if (!minimumReady)
                             {
                                 Array.Copy(C, M, W * H);
-                                int rm = (int)Math.Ceiling(v.raggioApertura * ip);
-                                Filtro(M, v.A, v.B, W, H, rm, rm, false);
-                                minimoPronto = true;
+                                int rm = (int)Math.Ceiling(v.openingRadius * ip);
+                                Filter(M, v.A, v.B, W, H, rm, rm, false);
+                                minimumReady = true;
                             }
                             // from the edge of the bbox to the voxel, along the line
                             double cx = g.mnx + (x + 0.5) * g.dx, cy = g.mny + (y + 0.5) * g.dy, cz = g.mnz + (z + 0.5) * g.dz;
-                            double strada = 1e30, s1;
-                            if (dx > 1e-9) { s1 = (cx - g.mnx) / dx; if (s1 < strada) strada = s1; } else if (dx < -1e-9) { s1 = (cx - bx1) / dx; if (s1 < strada) strada = s1; }
-                            if (dy > 1e-9) { s1 = (cy - g.mny) / dy; if (s1 < strada) strada = s1; } else if (dy < -1e-9) { s1 = (cy - by1) / dy; if (s1 < strada) strada = s1; }
-                            if (dz > 1e-9) { s1 = (cz - g.mnz) / dz; if (s1 < strada) strada = s1; } else if (dz < -1e-9) { s1 = (cz - bz1) / dz; if (s1 < strada) strada = s1; }
+                            double travelled = 1e30, s1;
+                            if (dx > 1e-9) { s1 = (cx - g.mnx) / dx; if (s1 < travelled) travelled = s1; } else if (dx < -1e-9) { s1 = (cx - bx1) / dx; if (s1 < travelled) travelled = s1; }
+                            if (dy > 1e-9) { s1 = (cy - g.mny) / dy; if (s1 < travelled) travelled = s1; } else if (dy < -1e-9) { s1 = (cy - by1) / dy; if (s1 < travelled) travelled = s1; }
+                            if (dz > 1e-9) { s1 = (cz - g.mnz) / dz; if (s1 < travelled) travelled = s1; } else if (dz < -1e-9) { s1 = (cz - bz1) / dz; if (s1 < travelled) travelled = s1; }
                             // or from the first occluder near the line (the edge of the opening)
                             double zc = zv + hd;
-                            double daBordo = zc - M[dove];
-                            if (daBordo < strada) strada = daBordo;
-                            ed[2 * iv + quanti] = k; ep[2 * iv + quanti] = (float)strada;
+                            double fromEdge = zc - M[where];
+                            if (fromEdge < travelled) travelled = fromEdge;
+                            ed[2 * iv + timesSeen] = k; ep[2 * iv + timesSeen] = (float)travelled;
                         }
-                        visto[iv] = (byte)(quanti + 1);
-                        if (quanti + 1 < 3) att[m++] = q;
+                        seen[iv] = (byte)(timesSeen + 1);
+                        if (timesSeen + 1 < 3) pending[m++] = q;
                     }
                     na = m;
                 }
-                fatto = ultimo;
-                if (livello == v.livelliMax) break;
+                done = last;
+                if (level == v.maxLevels) break;
                 // directions of this level that "discovered" voxels seen rarely (1 or 2 times) and deep inside:
                 // there the beam is narrower than the step between directions, so deeper ones get lost. It is refined.
-                double passoL = PassoAngolo(v, livello);
-                for (int k = primo; k < ultimo; k++) segnata[k] = false;
+                double stepL = AngleStep(v, level);
+                for (int k = first; k < last; k++) marked[k] = false;
                 for (int i = 0; i < na; i++)
                 {
-                    int q = att[i];
+                    int q = pending[i];
                     int iv = ((q >> 16) * NZ + ((q >> 8) & 255)) * NX + (q & 255);
-                    int quanti = visto[iv];
-                    for (int e = 0; e < quanti && e < 2; e++)
+                    int timesSeen = seen[iv];
+                    for (int e = 0; e < timesSeen && e < 2; e++)
                     {
                         int k = ed[2 * iv + e];
-                        if (k >= primo && k < ultimo && ep[2 * iv + e] * passoL > v.aperturaMin) segnata[k] = true;
+                        if (k >= first && k < last && ep[2 * iv + e] * stepL > v.minOpening) marked[k] = true;
                     }
                 }
-                for (int k = primo; k < ultimo; k++) if (segnata[k]) Figlie(v, k);
+                for (int k = first; k < last; k++) if (marked[k]) AddChildDirections(v, k);
             }
-            bool[] dentro = new bool[N];
-            for (int i = 0; i < N; i++) dentro[i] = visto[i] == 0;
-            return dentro;
+            bool[] inside = new bool[N];
+            for (int i = 0; i < N; i++) inside[i] = seen[i] == 0;
+            return inside;
         }
 
         // ------------------------------------------------------------------ step 2: verification of the boxes
-        // nucleo: boxes made only of hidden voxels; cresciute: the same after Cresci (same order).
+        // core: boxes made only of hidden voxels; grownBoxes: the same after Grow (same order).
         // For every direction and every line (pixel center) entering a grown box with no occluder in front:
         // the grown faces crossed by the visible stretch return to the core position. If the visible stretch
         // touches the core itself the box is discarded. Returns the final boxes.
-        public static float[] Verifica(float[] nucleo, float[] cresciute, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Vis v, out int tornate, out int scartate)
+        public static float[] Verify(float[] core, float[] grownBoxes, Grid g, float[] vx, float[] vy, float[] vz, int[] tri, int ntri, Vis v, out int restored, out int rejected)
         {
-            int nb = nucleo.Length / 6;
-            tornate = 0; scartate = 0;
-            if (nb == 0) return nucleo;
-            Riserva(v, g, vx.Length);
-            Utili(v, vx, vy, vz, tri, ntri);
-            int[] facce = new int[nb];       // bit a: minimum side of axis a; bit 3+a: maximum side
-            bool[] morta = new bool[nb];
+            int nb = core.Length / 6;
+            restored = 0; rejected = 0;
+            if (nb == 0) return core;
+            Reserve(v, g, vx.Length);
+            FindUseful(v, vx, vy, vz, tri, ntri);
+            int[] sides = new int[nb];       // bit a: minimum side of axis a; bit 3+a: maximum side
+            bool[] dead = new bool[nb];
             // the same directions as step 1 (including the added ones); without step 1, the base ones
-            if (v.nd == 0) for (int k = 0; k < v.direzioni; k++) { double x, y, z; Direzione(k, v.direzioni, out x, out y, out z); AggiungiDir(v, x, y, z, 0); }
+            if (v.nd == 0) for (int k = 0; k < v.directions; k++) { double x, y, z; Direction(k, v.directions, out x, out y, out z); AddDirection(v, x, y, z, 0); }
             int K = v.nd;
-            double sinMax = Math.Sin(v.elevMax * Math.PI / 180.0), sinSu = Math.Sin(v.elevSu * Math.PI / 180.0);
+            double sinMax = Math.Sin(v.elevMax * Math.PI / 180.0), sinUp = Math.Sin(v.elevUp * Math.PI / 180.0);
             float[] D = v.D;
             double[] o = new double[3], d = new double[3];
             const double TOL = 0.01;
             for (int k = 0; k < K; k++)
             {
                 double dx = v.dir[k * 3], dy = v.dir[k * 3 + 1], dz = v.dir[k * 3 + 2];
-                if (-dy > sinMax + 1e-9 || dy > sinSu + 1e-9) continue;
-                Mappa(v, g, vx, vy, vz, tri, dx, dy, dz);
+                if (-dy > sinMax + 1e-9 || dy > sinUp + 1e-9) continue;
+                MapDepth(v, g, vx, vy, vz, tri, dx, dy, dz);
                 double p = v.p, ip = 1.0 / p; int W = v.W, H = v.H;
                 d[0] = dx; d[1] = dy; d[2] = dz;
                 for (int b = 0; b < nb; b++)
                 {
-                    if (morta[b]) continue;
+                    if (dead[b]) continue;
                     int bo = b * 6;
                     // pixel rectangle containing the projection of the grown box
-                    double rmin = 1e30, rmax = -1e30, umin = 1e30, umax = -1e30, zvicino = 1e30;
+                    double rmin = 1e30, rmax = -1e30, umin = 1e30, umax = -1e30, zNearestSoFar = 1e30;
                     for (int c = 0; c < 8; c++)
                     {
-                        double X = cresciute[bo + ((c & 1) != 0 ? 3 : 0)], Y = cresciute[bo + 1 + ((c & 2) != 0 ? 3 : 0)], Z = cresciute[bo + 2 + ((c & 4) != 0 ? 3 : 0)];
+                        double X = grownBoxes[bo + ((c & 1) != 0 ? 3 : 0)], Y = grownBoxes[bo + 1 + ((c & 2) != 0 ? 3 : 0)], Z = grownBoxes[bo + 2 + ((c & 4) != 0 ? 3 : 0)];
                         double r = X * v.rx + Y * v.ry + Z * v.rz, u = X * v.ux + Y * v.uy + Z * v.uz;
-                        double zz = X * dx + Y * dy + Z * dz; if (zz < zvicino) zvicino = zz;
+                        double zz = X * dx + Y * dy + Z * dz; if (zz < zNearestSoFar) zNearestSoFar = zz;
                         if (r < rmin) rmin = r; if (r > rmax) rmax = r; if (u < umin) umin = u; if (u > umax) umax = u;
                     }
                     int ix0 = Math.Max(0, (int)Math.Floor((rmin - v.r0) * ip)), ix1 = Math.Min(W - 1, (int)Math.Ceiling((rmax - v.r0) * ip));
                     int iy0 = Math.Max(0, (int)Math.Floor((umin - v.u0) * ip)), iy1 = Math.Min(H - 1, (int)Math.Ceiling((umax - v.u0) * ip));
-                    for (int y = iy0; y <= iy1 && !morta[b]; y++)
+                    for (int y = iy0; y <= iy1 && !dead[b]; y++)
                         for (int x = ix0; x <= ix1; x++)
                         {
                             float zo = D[y * W + x];
-                            if (zo <= zvicino) continue;                     // occluder in front of the whole box
+                            if (zo <= zNearestSoFar) continue;                     // occluder in front of the whole box
                             // line: point with depth 0 = r*(...)+u*(...)
                             double pr = v.r0 + (x + 0.5) * p, pu = v.u0 + (y + 0.5) * p;
                             o[0] = pr * v.rx + pu * v.ux; o[1] = pr * v.ry + pu * v.uy; o[2] = pr * v.rz + pu * v.uz;
                             double t0, t1;
-                            if (!RettaScatola(cresciute, bo, o, d, out t0, out t1)) continue;
+                            if (!LineBox(grownBoxes, bo, o, d, out t0, out t1)) continue;
                             if (zo <= t0 + TOL) continue;                    // occluder in front: hidden
-                            double fine = Math.Min(t1, zo);                  // visible stretch [t0, end]
+                            double rayEnd = Math.Min(t1, zo);                  // visible stretch [t0, end]
                             double c0, c1;
-                            if (RettaScatola(nucleo, bo, o, d, out c0, out c1) && c0 < Math.Min(c1, zo) - TOL) { morta[b] = true; break; }
+                            if (LineBox(core, bo, o, d, out c0, out c1) && c0 < Math.Min(c1, zo) - TOL) { dead[b] = true; break; }
                             for (int a = 0; a < 3; a++)
                             {
-                                double q0 = o[a] + t0 * d[a], q1 = o[a] + fine * d[a];
+                                double q0 = o[a] + t0 * d[a], q1 = o[a] + rayEnd * d[a];
                                 double lo = q0 < q1 ? q0 : q1, hi = q0 < q1 ? q1 : q0;
-                                if (lo < nucleo[bo + a] - 1e-4) facce[b] |= 1 << a;
-                                if (hi > nucleo[bo + 3 + a] + 1e-4) facce[b] |= 8 << a;
+                                if (lo < core[bo + a] - 1e-4) sides[b] |= 1 << a;
+                                if (hi > core[bo + 3 + a] + 1e-4) sides[b] |= 8 << a;
                             }
                         }
                 }
@@ -1036,23 +1036,23 @@ namespace MoreFPS
             List<float> r2 = new List<float>();
             for (int b = 0; b < nb; b++)
             {
-                if (morta[b]) { scartate++; continue; }
+                if (dead[b]) { rejected++; continue; }
                 int bo = b * 6;
                 for (int a = 0; a < 3; a++)
                 {
-                    bool cresciuta = cresciute[bo + a] < nucleo[bo + a] - 1e-4f;
-                    if ((facce[b] & (1 << a)) != 0) { r2.Add(nucleo[bo + a]); if (cresciuta) tornate++; } else r2.Add(cresciute[bo + a]);
+                    bool grown = grownBoxes[bo + a] < core[bo + a] - 1e-4f;
+                    if ((sides[b] & (1 << a)) != 0) { r2.Add(core[bo + a]); if (grown) restored++; } else r2.Add(grownBoxes[bo + a]);
                 }
                 for (int a = 0; a < 3; a++)
                 {
-                    bool cresciuta = cresciute[bo + 3 + a] > nucleo[bo + 3 + a] + 1e-4f;
-                    if ((facce[b] & (8 << a)) != 0) { r2.Add(nucleo[bo + 3 + a]); if (cresciuta) tornate++; } else r2.Add(cresciute[bo + 3 + a]);
+                    bool grown = grownBoxes[bo + 3 + a] > core[bo + 3 + a] + 1e-4f;
+                    if ((sides[b] & (8 << a)) != 0) { r2.Add(core[bo + 3 + a]); if (grown) restored++; } else r2.Add(grownBoxes[bo + 3 + a]);
                 }
             }
             return r2.ToArray();
         }
 
-        static bool RettaScatola(float[] s, int b, double[] o, double[] d, out double t0, out double t1)
+        static bool LineBox(float[] s, int b, double[] o, double[] d, out double t0, out double t1)
         {
             t0 = -1e30; t1 = 1e30;
             for (int a = 0; a < 3; a++)
@@ -1077,23 +1077,23 @@ namespace MoreFPS
         // A tall narrow box is now worth what it should (before it lost against a squat one of the same volume).
         // It stops when the next one covers less than 3% of the first (surface decreases more slowly than volume:
         // with the previous 1%, on volume, the limit was similar).
-        public static float[] ScatoleMassime(Grid g, bool[] dentro, float altezzaMin, int quante) { return ScatoleMassime(g, dentro, altezzaMin, quante, 4f); }
+        public static float[] MaximalBoxes(Grid g, bool[] inside, float minHeight, int maxBoxes) { return MaximalBoxes(g, inside, minHeight, maxBoxes, 4f); }
 
-        // [revision 9] areaMinima = minimum footprint of a box in square meters (4 for buildings; thin walls
+        // [revision 9] minimumArea = minimum footprint of a box in square meters (4 for buildings; thin walls
         // made with Procedural Objects have a smaller footprint)
-        public static float[] ScatoleMassime(Grid g, bool[] dentro, float altezzaMin, int quante, float areaMinima)
+        public static float[] MaximalBoxes(Grid g, bool[] inside, float minHeight, int maxBoxes, float minimumArea)
         {
             int NX = g.nx, NY = g.ny, NZ = g.nz, NXZ = NX * NZ;
-            bool[] d = (bool[])dentro.Clone();
+            bool[] d = (bool[])inside.Clone();
             short[] su = new short[NX * NY * NZ];          // consecutive interior voxels from here upward
-            int[] alt = new int[NX], pila = new int[NX + 1];
-            int[] conta = new int[NY];
-            int[] livelli = new int[NY]; int[] hs = new int[NY + 1]; int[] isto = new int[NY + 2];
+            int[] heights = new int[NX], stack = new int[NX + 1];
+            int[] counts = new int[NY];
+            int[] levels = new int[NY]; int[] hs = new int[NY + 1]; int[] histogram = new int[NY + 2];
             List<float> r = new List<float>();
-            int hMin = Math.Max(1, (int)Math.Ceiling(altezzaMin / g.dy - 1e-3));
-            int areaMin = Math.Max(1, (int)Math.Ceiling(areaMinima / (g.dx * g.dz) - 1e-3));
-            double primo = 0;
-            for (int giro = 0; giro < quante; giro++)
+            int hMin = Math.Max(1, (int)Math.Ceiling(minHeight / g.dy - 1e-3));
+            int areaMin = Math.Max(1, (int)Math.Ceiling(minimumArea / (g.dx * g.dz) - 1e-3));
+            double firstScore = 0;
+            for (int round = 0; round < maxBoxes; round++)
             {
                 for (int k = 0; k < NXZ; k++)
                 {
@@ -1106,56 +1106,56 @@ namespace MoreFPS
                 {
                     int c = 0;
                     for (int k = 0; k < NXZ; k++) if (su[y * NXZ + k] >= hMin && (y == 0 || !d[(y - 1) * NXZ + k])) c++;
-                    conta[y] = c; if (c > 0) livelli[nl++] = y;
+                    counts[y] = c; if (c > 0) levels[nl++] = y;
                 }
                 if (nl > 16)
                 {
-                    Array.Sort(livelli, 0, nl, new ByCount(conta));
+                    Array.Sort(levels, 0, nl, new ByCount(counts));
                     nl = 16;
                 }
                 double best = 0; int bx0 = 0, bx1 = 0, bz0 = 0, bz1 = 0, by0 = 0, bh = 0;
                 for (int li = 0; li < nl; li++)
                 {
-                    int y0 = livelli[li], o = y0 * NXZ;
+                    int y0 = levels[li], o = y0 * NXZ;
                     // candidate heights: the distinct values present (at most 10, taken at regular intervals)
-                    for (int i = 0; i <= NY + 1; i++) isto[i] = 0;
-                    for (int k = 0; k < NXZ; k++) isto[su[o + k]]++;
+                    for (int i = 0; i <= NY + 1; i++) histogram[i] = 0;
+                    for (int k = 0; k < NXZ; k++) histogram[su[o + k]]++;
                     int nh = 0;
-                    for (int h = NY - y0; h >= hMin; h--) if (isto[h] > 0) hs[nh++] = h;
-                    int passo = nh > 10 ? (nh + 9) / 10 : 1;
-                    for (int hi = 0; hi < nh; hi += passo)
+                    for (int h = NY - y0; h >= hMin; h--) if (histogram[h] > 0) hs[nh++] = h;
+                    int step = nh > 10 ? (nh + 9) / 10 : 1;
+                    for (int hi = 0; hi < nh; hi += step)
                     {
                         int H = hs[hi == 0 ? 0 : Math.Min(nh - 1, hi)];
-                        if (hi + passo >= nh) H = hs[nh - 1];
+                        if (hi + step >= nh) H = hs[nh - 1];
                         // largest rectangle in the mask on >= H (histogram + stack)
-                        for (int x = 0; x < NX; x++) alt[x] = 0;
+                        for (int x = 0; x < NX; x++) heights[x] = 0;
                         for (int z = 0; z < NZ; z++)
                         {
                             int oz = o + z * NX;
-                            for (int x = 0; x < NX; x++) alt[x] = su[oz + x] >= H ? alt[x] + 1 : 0;
+                            for (int x = 0; x < NX; x++) heights[x] = su[oz + x] >= H ? heights[x] + 1 : 0;
                             int sp = 0;
                             for (int x = 0; x <= NX; x++)
                             {
-                                int cur = x < NX ? alt[x] : 0;
-                                while (sp > 0 && alt[pila[sp - 1]] >= cur)
+                                int cur = x < NX ? heights[x] : 0;
+                                while (sp > 0 && heights[stack[sp - 1]] >= cur)
                                 {
-                                    int hh = alt[pila[--sp]];
-                                    int sx = sp > 0 ? pila[sp - 1] + 1 : 0;
-                                    int larg = x - sx;
-                                    if (hh * larg >= areaMin)
+                                    int hh = heights[stack[--sp]];
+                                    int sx = sp > 0 ? stack[sp - 1] + 1 : 0;
+                                    int widthPx = x - sx;
+                                    if (hh * widthPx >= areaMin)
                                     {
-                                        double wl = (double)larg * g.dx, ll = (double)hh * g.dz, hl = (double)H * g.dy;
-                                        double vis = wl * ll + wl * hl + ll * hl;
-                                        if (vis > best) { best = vis; bx0 = sx; bx1 = x - 1; bz1 = z; bz0 = z - hh + 1; by0 = y0; bh = H; }
+                                        double wl = (double)widthPx * g.dx, ll = (double)hh * g.dz, hl = (double)H * g.dy;
+                                        double visibleArea = wl * ll + wl * hl + ll * hl;
+                                        if (visibleArea > best) { best = visibleArea; bx0 = sx; bx1 = x - 1; bz1 = z; bz0 = z - hh + 1; by0 = y0; bh = H; }
                                     }
                                 }
-                                pila[sp++] = x;
+                                stack[sp++] = x;
                             }
                         }
                     }
                 }
                 if (best <= 0) break;
-                if (giro == 0) primo = best; else if (best < 0.03 * primo) break;      // crumbs
+                if (round == 0) firstScore = best; else if (best < 0.03 * firstScore) break;      // crumbs
                 for (int y = by0; y < by0 + bh; y++) for (int z = bz0; z <= bz1; z++) for (int x = bx0; x <= bx1; x++) d[(y * NZ + z) * NX + x] = false;
                 r.Add(g.mnx + bx0 * g.dx); r.Add(g.mny + by0 * g.dy); r.Add(g.mnz + bz0 * g.dz);
                 r.Add(g.mnx + (bx1 + 1) * g.dx); r.Add(g.mny + (by0 + bh) * g.dy); r.Add(g.mnz + (bz1 + 1) * g.dz);

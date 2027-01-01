@@ -21,6 +21,6 @@
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\Source\OmbraSuolo.cs" Link="OmbraSuolo.cs" />
+    <Compile Include="..\..\Source\ShadowBase.cs" Link="ShadowBase.cs" />
   </ItemGroup>
 </Project>

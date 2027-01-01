@@ -24,18 +24,18 @@ Former name: "Culling Intelligente". The binary is installed as
 | `MoreFPS.PO\`, `MoreFPS.IMT\` | step 2: the two integration assemblies |
 | `MoreFPS\` | step 3: the mod, with the two integrations embedded. Output `MoreFPS\bin\<Configuration>\MoreFPS.dll` |
 | `Source\Culling.cs` | `Settings`, `Mod` (IUserMod, options page), `Loading` (LoadingExtensionBase), `Cull` (size culling), `MoreFpsBehaviour` (per-frame work, A/B, on-screen stats) |
-| `Source\Occlusione.cs` | `Occlusion`: occluder collection, worker jobs, object tests, building shape analysis and disk cache |
-| `Source\Inquadratura.cs` | [revision 30] faster view test: prepared camera planes and the transpiler on `CameraInfo.Intersect` |
-| `Source\OmbraSuolo.cs` | [revision 29c] base of an object's shadow on the terrain (march along the light over a lower bound of the terrain), shared with `tests\ShadowBaseTest` |
-| `Source\Versione.cs` | [revision 33] version number, title and author |
+| `Source\Occlusion.cs` | `Occlusion`: occluder collection, worker jobs, object tests, building shape analysis and disk cache |
+| `Source\ViewTest.cs` | [revision 30] faster view test: prepared camera planes and the transpiler on `CameraInfo.Intersect` |
+| `Source\ShadowBase.cs` | [revision 29c] base of an object's shadow on the terrain (march along the light over a lower bound of the terrain), shared with `tests\ShadowBaseTest` |
+| `Source\ModVersion.cs` | [revision 33] version number, title and author |
 | `Source\OccCore.cs` | `OccCore` (software rasterizer, depth pyramid, tests) and `OccMesh` (voxel grid, visibility interior, box selection/growth/verification) |
 | `Source\PoCull.cs` | Procedural Objects integration → assembly `MoreFPS.PO` |
 | `Source\ImtCull.cs` | Intersection Marking Tool integration → assembly `MoreFPS.IMT` |
-| `Source\Pannello.cs` | `Panel`: in-game panel |
+| `Source\Panel.cs` | `Panel`: in-game panel |
 | `Source\Patch.cs` | `Patch`: Harmony patches (CitiesHarmony.API), priorities, check of other mods' patches, loading of the PO/IMT integrations |
 | `stylecop.json`, `GlobalSuppressions.cs` | StyleCop settings, as in algernon's mods |
 
-Comments are in English. Identifiers (class, method and variable names) are still in Italian, the author's language; all texts shown in game and all files the mod writes are in English.
+Everything is in English: names of files, classes, methods and variables, comments, texts shown in game and files the mod writes.
 
 ## Build
 Open `MoreFPS.sln` in Visual Studio 2022 or later and build the solution (Build > Build Solution).
@@ -123,7 +123,7 @@ Revision 29 (21 December 2026): distant buildings drawn twice.
   Objects, networks, vehicles, citizens, terrain patches, 64 m cells, 384 m areas, distant blocks) marches along the
   light over a lower bound of the terrain (the terrain occluder cells, 16/64/256 m, or a reserve grid computed on
   request when the occluder is off or a cell is excluded) and takes as the base of its shadow the lowest height any
-  ray from the box can land on (proof in `Source/OmbraSuolo.cs`, random-terrain test in `tests/ShadowBaseTest`). The
+  ray from the box can land on (proof in `Source/ShadowBase.cs`, random-terrain test in `tests/ShadowBaseTest`). The
   result of each box is kept until the light or the terrain changes. Near drops slightly fewer objects are hidden, but
   shadows no longer disappear. No new setting. The quick cylinder test, run for every object tested with its shadow,
   first tries a wide base kept per 64 m cell (the lowest terrain bound within 320 m, valid for objects up to 64 m wide
@@ -134,7 +134,7 @@ Revision 30 (23 December 2026): faster "inside the view" test.
 - The game asks `RenderManager.CameraInfo.Intersect` for every tree, prop, building, road, intersection, vehicle and
   block it examines; each call copies the six camera planes by value several times. The planes are now prepared once
   per camera update (shadow offset included) and the two `Intersect` methods answer at their start
-  (`Source\Inquadratura.cs`, a transpiler that keeps the game's code whole after it). The answer is the game's: near a
+  (`Source\ViewTest.cs`, a transpiler that keeps the game's code whole after it). The answer is the game's: near a
   border, within the rounding margin, or with values that are not normal numbers, the original code runs. Camera data
   changed by another mod after the game are noticed before each manager draws and prepared again. Option "Faster test of
   what is inside the view (same result)" (panel and ESC options, on by default); status in the load line ("view test").
@@ -191,6 +191,13 @@ Revision 37 (27 December 2026): four more default thresholds, the ones the autho
 - IMT markings 2 (it was 1.5), grass and ground props 7 (6), small and medium trees 5.5 (6.5), networks 2 (5): roads and
   tracks disappear much farther away.
 
+Translation (1 January 2027): all the names (files, classes, methods, fields, parameters, local variables, tests), until then in
+Italian, and the remaining comments are now in clear English. Nothing else changed, so the version number stays 0.37: the
+compiled mod was compared with the one built from the previous commit, method by method, and every instruction is the same; only the
+names differ (also the ones the mod looks up by name to install its Harmony patches).
+- Two old names are kept on purpose: the installed folder and file `CullingIntelligente`, and the Harmony id
+  `andrea.cullingintelligente`. Another mod of the author, "Fix Prestazioni" (not published), recognises this mod by them.
+
 ## Keys
 | Keys | What they do |
 |---|---|
@@ -219,7 +226,7 @@ Stand-alone test programs used during development (Mono, outside the game): type
 loading of the integration assemblies from file and from bytes, per-method IL dump for comparing builds,
 property test of the box selection (random shapes), full shape pipeline test (boxes never outside the solid),
 coverage comparison of box criteria, shape cache compaction test, rasterizer edge test, unused-method finder.
-`ShadowBaseTest\` (revision 29c, `dotnet run -c Release`): the shadow base of `Source/OmbraSuolo.cs` on random terrains
+`ShadowBaseTest\` (revision 29c, `dotnet run -c Release`): the shadow base of `Source/ShadowBase.cs` on random terrains
 (embankments, walls, slopes up to 80 degrees, double steps, sunken roads, ditch + wall), rays traced from random boxes;
 also the wide base of the quick cylinder test and the 2 m grid rounding. `ShadowBaseBench\` (`dotnet run -c Release`, .NET 8 or `-f net35`): time of 28,000 shadow
 base lookups, before and after the wide base.

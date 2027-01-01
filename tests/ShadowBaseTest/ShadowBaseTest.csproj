@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Stand-alone test of OmbraSuolo.Base (revision 29c): dotnet run -c Release, optional arguments: boxes, seed -->
+  <!-- Stand-alone test of ShadowBase.Base (revision 29c): dotnet run -c Release, optional arguments: boxes, seed -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
@@ -7,6 +7,6 @@
     <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\Source\OmbraSuolo.cs" Link="OmbraSuolo.cs" />
+    <Compile Include="..\..\Source\ShadowBase.cs" Link="ShadowBase.cs" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-// [revision 36] Rectangle of a building levelling up (Occlusion.AUCantiere) against the corners of the old model, the new model (also turned by
+// [revision 36] Rectangle of a building levelling up (Occlusion.AreaUnionConstructionSite) against the corners of the old model, the new model (also turned by
 // 90 degrees on corner lots) and the scaffold, placed with the game's own Building.CalculateMeshPosition. Mono: <Managed folder/> <full path of MoreFPS.dll>
 using System;using System.Reflection;using System.Runtime.Serialization;
 class P{const BindingFlags A=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance;
@@ -8,8 +8,8 @@ static class T{const BindingFlags A=BindingFlags.Public|BindingFlags.NonPublic|B
 class AI:PrivateBuildingAI{public BuildingInfo t;public override BuildingInfo GetUpgradeInfo(ushort i,ref Building b){return t;}}
 static object New(Type t){return FormatterServices.GetUninitializedObject(t);}
 public static void Go(string dll){var oc=Assembly.LoadFrom(dll).GetType("MoreFPS.Occlusion");var lb=oc.GetNestedType("BuildingBounds",A);
-var tab=(Array)oc.GetField("limitiEdifici",A).GetValue(null);if(tab==null){tab=Array.CreateInstance(lb,65536);oc.GetField("limitiEdifici",A).SetValue(null,tab);}
-var m=oc.GetMethod("AUCantiere",A);var rnd=new Random(3);int bad=0,n=200000;float worst=0;var g=new[]{"amnx","amny","amnz","amxx","amxy","amxz"};var f=new FieldInfo[6];for(int i=0;i<6;i++)f[i]=oc.GetField(g[i],A);
+var tab=(Array)oc.GetField("buildingLimits",A).GetValue(null);if(tab==null){tab=Array.CreateInstance(lb,65536);oc.GetField("buildingLimits",A).SetValue(null,tab);}
+var m=oc.GetMethod("AreaUnionConstructionSite",A);var rnd=new Random(3);int bad=0,n=200000;float worst=0;var g=new[]{"areaMinX","areaMinY","areaMinZ","areaMaxX","areaMaxY","areaMaxZ"};var f=new FieldInfo[6];for(int i=0;i<6;i++)f[i]=oc.GetField(g[i],A);
 Func<double,double,float> R=(x,y)=>(float)(x+rnd.NextDouble()*(y-x));
 var idx=typeof(PrefabInfo).GetField("m_prefabDataIndex",A);
 BuildingInfo[] I=new BuildingInfo[2];object[] L=new object[2];
