@@ -16,8 +16,7 @@ namespace MoreFPS
         const float S = 1.4f;                 // interface scale (everything 40% larger)
         static Rect window = new Rect(-1, 110, 430 * S, 640 * S);
         static Vector2 scroll;
-        static bool dirty;
-        static float nextSave;
+        static bool wasOpen;
         static GUIStyle stWindow, stTitle, stText, stSmall, stButton, stCheckbox, stSlider, stThumb, stClose;
         static Texture2D background, titleBackground;
         static bool occlusionSection = true, legendSection = true;
@@ -137,7 +136,6 @@ namespace MoreFPS
 
         public static void DestroyPanel()
         {
-            if (dirty) { try { Settings.Save(); } catch (Exception) { } dirty = false; }   // [revision 28] change made less than 1 s before leaving
             ReleaseUui();
             try { if (shield != null) UnityEngine.Object.Destroy(shield.gameObject); } catch (Exception) { }
             shield = null;
@@ -157,7 +155,9 @@ namespace MoreFPS
                 nextUuiAttempt = Time.realtimeSinceStartup + 2f;
                 RegisterUui();
             }
-            if (dirty && Time.realtimeSinceStartup >= nextSave) { Settings.Save(); dirty = false; }
+            // [revision 39] closed in any way (key, x, MF button, Unified UI): one write, if something changed
+            if (wasOpen && !IsOpen) Settings.SaveIfChanged();
+            wasOpen = IsOpen;
         }
 
         static Rect ButtonRect() { return new Rect(Screen.width - 20 - 40 * S, 70, 40 * S, 40 * S); }
@@ -213,7 +213,7 @@ namespace MoreFPS
             window.y = Mathf.Clamp(window.y, 0, Screen.height - 60);
         }
 
-        static void Mark() { dirty = true; nextSave = Time.realtimeSinceStartup + 1f; }
+        static void Mark() { Settings.MarkChanged(); }
 
         static bool Checkbox(bool v, string text)
         {
@@ -267,24 +267,24 @@ namespace MoreFPS
 
             GUILayout.Label("Sizes are in 4K pixels, scaled to your screen (x" + Cull.screenScale.ToString("0.00") + ")", stSmall);
             GUILayout.Label("Decals", stTitle);
-            Settings.DecalThreshold = Slider(Settings.DecalThreshold, 0.25f, 16f, 0.25f, "Minimum apparent height", " px");
+            Settings.DecalThreshold = Slider(Settings.DecalThreshold, Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, "Minimum apparent height", " px");
             Settings.OrientedDecals = Checkbox(Settings.OrientedDecals, "Take orientation into account");
 
             GUILayout.Label("Props", stTitle);
             Settings.CullingProp = Checkbox(Settings.CullingProp, "Cull small props");
-            Settings.PropThreshold = Slider(Settings.PropThreshold, 0.25f, 16f, 0.25f, "Minimum apparent size", " px");
-            Settings.GroundPropThreshold = Slider(Settings.GroundPropThreshold, 0f, 16f, 0.25f, "Grass and ground props: minimum height (0 = as props)", " px");
-            Settings.ShadowThreshold = Slider(Settings.ShadowThreshold, 0f, 64f, 1f, "No prop shadow below (0 = never)", " px");
+            Settings.PropThreshold = Slider(Settings.PropThreshold, Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, "Minimum apparent size", " px");
+            Settings.GroundPropThreshold = Slider(Settings.GroundPropThreshold, 0f, Settings.SIZE_MAX, 0.25f, "Grass and ground props: minimum height (0 = as props)", " px");
+            Settings.ShadowThreshold = Slider(Settings.ShadowThreshold, 0f, Settings.PROP_SHADOW_MAX, 1f, "No prop shadow below (0 = never)", " px");
             if (statsOn) Settings.SkipLanes = Checkbox(Settings.SkipLanes, "Skip whole distant lanes");
 
             GUILayout.Label("Intersection Marking Tool", stTitle);
             Settings.CullingImt = Checkbox(Settings.CullingImt, "Cull small IMT markings");
-            Settings.ImtThreshold = Slider(Settings.ImtThreshold, 0.25f, 16f, 0.25f, "Minimum apparent size", " px");
+            Settings.ImtThreshold = Slider(Settings.ImtThreshold, Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, "Minimum apparent size", " px");
 
             GUILayout.Label("Trees, networks, shadows", stTitle);
-            Settings.TreeThreshold = Slider(Settings.TreeThreshold, 0f, 16f, 0.25f, "Small and medium trees: minimum size (0 = never)", " px");
-            Settings.NetworkThreshold = Slider(Settings.NetworkThreshold, 0f, 16f, 0.25f, "Networks: minimum cross-section (0 = never)", " px");
-            Settings.SmallShadowThreshold = Slider(Settings.SmallShadowThreshold, 0f, 32f, 0.5f, "Remove shadows smaller than (0 = never)", " px");
+            Settings.TreeThreshold = Slider(Settings.TreeThreshold, 0f, Settings.SIZE_MAX, 0.25f, "Small and medium trees: minimum size (0 = never)", " px");
+            Settings.NetworkThreshold = Slider(Settings.NetworkThreshold, 0f, Settings.SIZE_MAX, 0.25f, "Networks: minimum cross-section (0 = never)", " px");
+            Settings.SmallShadowThreshold = Slider(Settings.SmallShadowThreshold, 0f, Settings.SMALL_SHADOW_MAX, 0.5f, "Remove shadows smaller than (0 = never)", " px");
 
             GUILayout.Label("Buildings", stTitle);   // [revision 29]
             Settings.SkipDoubles = Checkbox(Settings.SkipDoubles, "Do not draw a second time the distant buildings already in the merged block of their square");
@@ -296,16 +296,16 @@ namespace MoreFPS
                 Settings.TerrainOccluder = Checkbox(Settings.TerrainOccluder, "Terrain hides what is behind it");
                 Settings.PoOccluders = Checkbox(Settings.PoOccluders, "Large Procedural Objects hide what is behind them");
                 if (Settings.PoOccluders)
-                    Settings.PoMinSize = Slider(Settings.PoMinSize, 4f, 40f, 1f, "PO occluders: minimum size", " m");
+                    Settings.PoMinSize = Slider(Settings.PoMinSize, Settings.PO_SIZE_MIN, Settings.PO_SIZE_MAX, 1f, "PO occluders: minimum size", " m");
                 Settings.AutoPause = Checkbox(Settings.AutoPause, "Pause automatically where it does not pay off");
-                Settings.OcclusionResolution = (int)Slider(Settings.OcclusionResolution, 0f, 2f, 1f, "Precision (0 low, 1 medium, 2 high)", "");
+                Settings.OcclusionResolution = (int)Slider(Settings.OcclusionResolution, 0f, Settings.RESOLUTION_MAX, 1f, "Precision (0 low, 1 medium, 2 high)", "");
                 if (statsOn)
                 {
                     GUILayout.Label("Advanced", stTitle);
                     Settings.Hysteresis = Checkbox(Settings.Hysteresis, "Hysteresis on size thresholds (prevents popping)");
                     Settings.ShadowOnly = Checkbox(Settings.ShadowOnly, "Hidden but shadow visible: draw the shadow only");
-                    Settings.OccluderFootprint = Slider(Settings.OccluderFootprint * 100f, 50f, 100f, 5f, "Unreadable models: footprint used", " %") / 100f;
-                    Settings.OccluderHeight = Slider(Settings.OccluderHeight * 100f, 50f, 100f, 5f, "Unreadable models: height used", " %") / 100f;
+                    Settings.OccluderFootprint = Slider(Settings.OccluderFootprint * 100f, Settings.FALLBACK_MIN * 100f, Settings.FALLBACK_MAX * 100f, 5f, "Unreadable models: footprint used", " %") / 100f;
+                    Settings.OccluderHeight = Slider(Settings.OccluderHeight * 100f, Settings.FALLBACK_MIN * 100f, Settings.FALLBACK_MAX * 100f, 5f, "Unreadable models: height used", " %") / 100f;
                     GUILayout.Label("Cores in use: " + (Occlusion.CoreCount > 0 ? Occlusion.CoreCount.ToString() : "-") + "  (change it in the ESC options, applies after restart)", stSmall);
                     GUILayout.Label("Categories that can be hidden:", stText);
                     for (int i = 0; i < Occlusion.CATEGORY_COUNT; i++)

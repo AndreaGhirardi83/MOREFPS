@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Revision 39: settings reader, hooks and their cleanup with the real Harmony, outside the game. Run it with RunInGameMono.cs -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net35</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+    <Optimize>true</Optimize>
+    <Game>C:\Program Files (x86)\Steam\steamapps\common\Cities_Skylines\Cities_Data\Managed</Game>
+    <FrameworkPathOverride>$(Game)</FrameworkPathOverride>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <NoStdLib>true</NoStdLib>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="mscorlib"><HintPath>$(Game)\mscorlib.dll</HintPath></Reference>
+    <Reference Include="System"><HintPath>$(Game)\System.dll</HintPath></Reference>
+    <Reference Include="System.Core"><HintPath>$(Game)\System.Core.dll</HintPath></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(Game)\Assembly-CSharp.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="ColossalManaged"><HintPath>$(Game)\ColossalManaged.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(Game)\UnityEngine.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="ICities"><HintPath>$(Game)\ICities.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="CitiesHarmony.Harmony"><HintPath>C:\Program Files (x86)\Steam\steamapps\workshop\content\255710\2040656402\CitiesHarmony.Harmony.dll</HintPath></Reference>
+    <Reference Include="MoreFPS"><HintPath>..\..\MoreFPS\bin\Release\MoreFPS.dll</HintPath></Reference>
+    <Compile Remove="RunInGameMono.cs" />
+    <None Include="App.config" />
+  </ItemGroup>
+</Project>

@@ -72,7 +72,39 @@ namespace MoreFPS
             catch (Exception) { return "MoreFPS.cfg"; }
         }
 
-        static float F(string v) { return float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); }
+        // [revision 39] allowed range of every number, the same for the file, the options page and the in-game panel
+        public const float PIXEL_MIN = 0.25f, PIXEL_MAX = 16f;   // decals, props, IMT
+        public const float SIZE_MAX = 16f;                       // ground props, trees, networks (from 0 = never)
+        public const float PROP_SHADOW_MAX = 64f, SMALL_SHADOW_MAX = 32f;   // from 0 = never
+        public const float FALLBACK_MIN = 0.5f, FALLBACK_MAX = 1f;
+        public const float PO_SIZE_MIN = 4f, PO_SIZE_MAX = 40f;
+        public const int RESOLUTION_MAX = 2, CORES_MAX = 16;     // from 0
+
+        // values read from the file: what is not a finite number (or, for the switches, not 0 or 1) leaves the setting as it
+        // is, a number outside its range is brought to the nearest limit; "corrected" lists those rows, for the log
+        static string corrected = "";
+        static void Correct(string row) { if (corrected.Length < 1000) corrected += (corrected != "" ? ", " : "") + (row.Length > 60 ? row.Substring(0, 60) + "..." : row); }
+
+        static float ReadNumber(string k, string v, float current, float min, float max)
+        {
+            float r;
+            if (!float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out r)
+                || float.IsNaN(r) || float.IsInfinity(r)) { Correct(k + "=" + v); return current; }
+            if (r < min || r > max) Correct(k + "=" + v);
+            return Mathf.Clamp(r, min, max);
+        }
+        static int ReadInteger(string k, string v, int current, int max) { return Mathf.RoundToInt(ReadNumber(k, v, current, 0f, max)); }
+        static bool ReadSwitch(string k, string v, bool current)
+        {
+            if (v != "0" && v != "1") { Correct(k + "=" + v); return current; }
+            return v == "1";
+        }
+
+        // [revision 39] a change only marks the settings; the file is written when the options page or the in-game panel is closed
+        // (or when the city or the mod is closed with one of them open), not at every step of a slider
+        static bool changed;
+        public static void MarkChanged() { changed = true; }
+        public static void SaveIfChanged() { if (changed) Save(); }
 
         public static void Load()
         {
@@ -80,54 +112,65 @@ namespace MoreFPS
             {
                 string f = ConfigFile();
                 if (!File.Exists(f)) return;
-                foreach (string row in File.ReadAllLines(f))
+                string refused = Read(File.ReadAllLines(f));
+                if (refused != "") Loading.Log("settings file, values corrected or rows ignored: " + refused, null);
+            }
+            catch (Exception ex) { Loading.LogOnce("settings, reading", ex); }
+        }
+
+        // rows "name=value": unknown names and unusable values are skipped, the others still count. Returns the rows corrected, "" if none
+        public static string Read(string[] rows)
+        {
+            corrected = "";
+            foreach (string row in rows)
+            {
                 try
                 {
                     string[] kv = row.Split('=');
-                    if (kv.Length != 2) continue;
+                    if (kv.Length != 2) { if (row.Trim() != "") Correct(row); continue; }
                     string k = kv[0].Trim(), v = kv[1].Trim();
                     switch (k)
                     {
-                        case "Enabled": if (TestAB) EnabledBeforeTest = v == "1"; else Enabled = v == "1"; break;   // [revision 28] A/B test: phase state untouched
-                        case "CullSmallProps": CullingProp = v == "1"; break;
-                        case "DecalThreshold": DecalThreshold = F(v); break;
-                        case "PropThreshold": PropThreshold = F(v); break;
-                        case "ShadowThreshold": ShadowThreshold = F(v); break;
-                        case "SmallShadowThreshold": SmallShadowThreshold = F(v); break;
-                        case "DecalOrientation": OrientedDecals = v == "1"; break;
-                        case "Hysteresis": Hysteresis = v == "1"; break;
-                        case "SkipDistantLanes": SkipLanes = v == "1"; break;
-                        case "CullImt": CullingImt = v == "1"; break;
-                        case "ImtThreshold": ImtThreshold = F(v); break;
-                        case "GroundPropThreshold": GroundPropThreshold = F(v); break;
-                        case "TreeThreshold": TreeThreshold = F(v); break;
-                        case "NetworkThreshold": NetworkThreshold = F(v); break;
-                        case "OcclusionHides": RealOcclusion = v == "1"; break;
-                        case "ShowMFButton": ButtonMF = v == "1"; break;
-                        case "FallbackFootprint": OccluderFootprint = F(v); break;
-                        case "FallbackHeight": OccluderHeight = F(v); break;
-                        case "TerrainOccluder": TerrainOccluder = v == "1"; break;
-                        case "AutoPause": AutoPause = v == "1"; break;
-                        case "PoOccluders": PoOccluders = v == "1"; break;
-                        case "PoOccluderMinSize": PoMinSize = Mathf.Clamp(F(v), 4f, 40f); break;
-                        case "ShadowOnly": ShadowOnly = v == "1"; break;
-                        case "Diagnostics": Diagnostics = v == "1"; break;
-                        case "OcclusionResolution": OcclusionResolution = (int)F(v); break;
-                        case "OcclusionCores": OcclusionCores = (int)F(v); break;
-                        case "SkipDoubleBuildings": SkipDoubles = v == "1"; break;
-                        case "FastViewTest": FastViewTest = v == "1"; break;
+                        case "Enabled": if (TestAB) EnabledBeforeTest = ReadSwitch(k, v, EnabledBeforeTest); else Enabled = ReadSwitch(k, v, Enabled); break;   // [revision 28] A/B test: phase state untouched
+                        case "CullSmallProps": CullingProp = ReadSwitch(k, v, CullingProp); break;
+                        case "DecalThreshold": DecalThreshold = ReadNumber(k, v, DecalThreshold, PIXEL_MIN, PIXEL_MAX); break;
+                        case "PropThreshold": PropThreshold = ReadNumber(k, v, PropThreshold, PIXEL_MIN, PIXEL_MAX); break;
+                        case "ShadowThreshold": ShadowThreshold = ReadNumber(k, v, ShadowThreshold, 0f, PROP_SHADOW_MAX); break;
+                        case "SmallShadowThreshold": SmallShadowThreshold = ReadNumber(k, v, SmallShadowThreshold, 0f, SMALL_SHADOW_MAX); break;
+                        case "DecalOrientation": OrientedDecals = ReadSwitch(k, v, OrientedDecals); break;
+                        case "Hysteresis": Hysteresis = ReadSwitch(k, v, Hysteresis); break;
+                        case "SkipDistantLanes": SkipLanes = ReadSwitch(k, v, SkipLanes); break;
+                        case "CullImt": CullingImt = ReadSwitch(k, v, CullingImt); break;
+                        case "ImtThreshold": ImtThreshold = ReadNumber(k, v, ImtThreshold, PIXEL_MIN, PIXEL_MAX); break;
+                        case "GroundPropThreshold": GroundPropThreshold = ReadNumber(k, v, GroundPropThreshold, 0f, SIZE_MAX); break;
+                        case "TreeThreshold": TreeThreshold = ReadNumber(k, v, TreeThreshold, 0f, SIZE_MAX); break;
+                        case "NetworkThreshold": NetworkThreshold = ReadNumber(k, v, NetworkThreshold, 0f, SIZE_MAX); break;
+                        case "OcclusionHides": RealOcclusion = ReadSwitch(k, v, RealOcclusion); break;
+                        case "ShowMFButton": ButtonMF = ReadSwitch(k, v, ButtonMF); break;
+                        case "FallbackFootprint": OccluderFootprint = ReadNumber(k, v, OccluderFootprint, FALLBACK_MIN, FALLBACK_MAX); break;
+                        case "FallbackHeight": OccluderHeight = ReadNumber(k, v, OccluderHeight, FALLBACK_MIN, FALLBACK_MAX); break;
+                        case "TerrainOccluder": TerrainOccluder = ReadSwitch(k, v, TerrainOccluder); break;
+                        case "AutoPause": AutoPause = ReadSwitch(k, v, AutoPause); break;
+                        case "PoOccluders": PoOccluders = ReadSwitch(k, v, PoOccluders); break;
+                        case "PoOccluderMinSize": PoMinSize = ReadNumber(k, v, PoMinSize, PO_SIZE_MIN, PO_SIZE_MAX); break;
+                        case "ShadowOnly": ShadowOnly = ReadSwitch(k, v, ShadowOnly); break;
+                        case "Diagnostics": Diagnostics = ReadSwitch(k, v, Diagnostics); break;
+                        case "OcclusionResolution": OcclusionResolution = ReadInteger(k, v, OcclusionResolution, RESOLUTION_MAX); break;
+                        case "OcclusionCores": OcclusionCores = ReadInteger(k, v, OcclusionCores, CORES_MAX); break;
+                        case "SkipDoubleBuildings": SkipDoubles = ReadSwitch(k, v, SkipDoubles); break;
+                        case "FastViewTest": FastViewTest = ReadSwitch(k, v, FastViewTest); break;
                         default:
                             if (k.StartsWith("Occ_"))
                             {
                                 int i = Array.IndexOf(Occlusion.KEYS, k.Substring(4));
-                                if (i >= 0) OccCategory[i] = v == "1";
+                                if (i >= 0) OccCategory[i] = ReadSwitch(k, v, OccCategory[i]);
                             }
                             break;
                     }
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.LogOnce("settings, one row", ex); }
             }
-            catch (Exception ex) { Loading.LogOnce("settings, reading", ex); }
+            return corrected;
         }
 
         static string Categories()
@@ -171,6 +214,7 @@ namespace MoreFPS
                     "OcclusionCores=" + OcclusionCores + "\n" +
                     "SkipDoubleBuildings=" + (SkipDoubles ? "1" : "0") + "\n" +
                     "FastViewTest=" + (FastViewTest ? "1" : "0") + "\n" + Categories());
+                changed = false;   // only once written: after an error it is tried again at the next close
             }
             catch (Exception ex) { Loading.LogOnce("settings, writing", ex); }
         }
@@ -213,7 +257,7 @@ namespace MoreFPS
             object o = g.AddSlider(text + ": " + Fmt(value), min, max, step, value, v =>
             {
                 apply(v);
-                Settings.Save();
+                Settings.MarkChanged();
                 if (label != null) label.text = text + ": " + Fmt(v);
             });
             try
@@ -230,7 +274,7 @@ namespace MoreFPS
 
         static void Checkbox(UIHelperBase g, string text, bool value, Action<bool> apply)
         {
-            g.AddCheckbox(text, value, v => { apply(v); Settings.Save(); });
+            g.AddCheckbox(text, value, v => { apply(v); Settings.MarkChanged(); });
         }
 
         public void OnSettingsUI(UIHelperBase helper)
@@ -239,9 +283,19 @@ namespace MoreFPS
             catch (Exception e) { Loading.Log("options page failed", e); }
         }
 
+        // [revision 39] the page becomes invisible when the options window is closed (or another page is chosen): only then the
+        // file is written. The game builds a new page every time, so the event is never registered twice on the same one.
+        static void SaveWhenClosed(UIHelperBase helper)
+        {
+            UIHelper h = helper as UIHelper;
+            ColossalFramework.UI.UIComponent page = h != null ? h.self as ColossalFramework.UI.UIComponent : null;
+            if (page != null) page.eventVisibilityChanged += (c, visible) => { if (!visible) Settings.SaveIfChanged(); };
+            else Loading.Log("options page not recognized: its changes are saved when the city or the game is closed", null);
+        }
+
         void OptionsUI(UIHelperBase helper)
         {
-            Settings.Load();
+            SaveWhenClosed(helper);
             UIHelperBase g = helper.AddGroup("General  (in game: panel with Ctrl+Shift+J or the MF button)");
             Checkbox(g, "Culling enabled", Settings.TestAB ? Settings.EnabledBeforeTest : Settings.Enabled, v => { if (Settings.TestAB) Settings.EnabledBeforeTest = v; else Settings.Enabled = v; });   // [revision 28] during the A/B test: the value restored at the end
             Checkbox(g, "Hysteresis (prevents popping)", Settings.Hysteresis, v => Settings.Hysteresis = v);
@@ -249,26 +303,26 @@ namespace MoreFPS
             UIHelperBase note = helper.AddGroup("Pixel values below are 4K pixels, scaled to your resolution automatically");
             note.AddSpace(1);
             UIHelperBase d = helper.AddGroup("Decals (apparent height in pixels at 4K)");
-            Slider(d, "Decal threshold", 0.25f, 16f, 0.25f, Settings.DecalThreshold, v => Settings.DecalThreshold = v);
+            Slider(d, "Decal threshold", Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, Settings.DecalThreshold, v => Settings.DecalThreshold = v);
             Checkbox(d, "Take orientation into account", Settings.OrientedDecals, v => Settings.OrientedDecals = v);
 
             UIHelperBase p = helper.AddGroup("Props (apparent diameter in pixels at 4K)");
             Checkbox(p, "Cull small props", Settings.CullingProp, v => Settings.CullingProp = v);
-            Slider(p, "Prop threshold", 0.25f, 16f, 0.25f, Settings.PropThreshold, v => Settings.PropThreshold = v);
-            Slider(p, "Ground-following props (grass, surfaces): minimum apparent height (0 = use the prop threshold)", 0f, 16f, 0.25f, Settings.GroundPropThreshold, v => Settings.GroundPropThreshold = v);
-            Slider(p, "Remove prop shadow when the prop is below (0 = never)", 0f, 64f, 1f, Settings.ShadowThreshold, v => Settings.ShadowThreshold = v);
+            Slider(p, "Prop threshold", Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, Settings.PropThreshold, v => Settings.PropThreshold = v);
+            Slider(p, "Ground-following props (grass, surfaces): minimum apparent height (0 = use the prop threshold)", 0f, Settings.SIZE_MAX, 0.25f, Settings.GroundPropThreshold, v => Settings.GroundPropThreshold = v);
+            Slider(p, "Remove prop shadow when the prop is below (0 = never)", 0f, Settings.PROP_SHADOW_MAX, 1f, Settings.ShadowThreshold, v => Settings.ShadowThreshold = v);
             Checkbox(p, "Skip whole distant lanes", Settings.SkipLanes, v => Settings.SkipLanes = v);
 
             UIHelperBase i = helper.AddGroup("Intersection Marking Tool (lines, crosswalks)");
             Checkbox(i, "Cull small IMT markings", Settings.CullingImt, v => Settings.CullingImt = v);
-            Slider(i, "IMT marking threshold", 0.25f, 16f, 0.25f, Settings.ImtThreshold, v => Settings.ImtThreshold = v);
+            Slider(i, "IMT marking threshold", Settings.PIXEL_MIN, Settings.PIXEL_MAX, 0.25f, Settings.ImtThreshold, v => Settings.ImtThreshold = v);
 
             UIHelperBase pr = helper.AddGroup("Objects too small on screen (pixels at 4K, 0 = never)");
-            Slider(pr, "Small and medium trees (under 15 m): minimum size", 0f, 16f, 0.25f, Settings.TreeThreshold, v => Settings.TreeThreshold = v);
-            Slider(pr, "Networks (roads, curbs, tracks, surfaces): minimum cross-section", 0f, 16f, 0.25f, Settings.NetworkThreshold, v => Settings.NetworkThreshold = v);
+            Slider(pr, "Small and medium trees (under 15 m): minimum size", 0f, Settings.SIZE_MAX, 0.25f, Settings.TreeThreshold, v => Settings.TreeThreshold = v);
+            Slider(pr, "Networks (roads, curbs, tracks, surfaces): minimum cross-section", 0f, Settings.SIZE_MAX, 0.25f, Settings.NetworkThreshold, v => Settings.NetworkThreshold = v);
 
             UIHelperBase om = helper.AddGroup("Shadows (apparent size of the shadow in pixels, from sun direction and object height)");
-            Slider(om, "Remove shadows smaller than (all objects, 0 = never)", 0f, 32f, 0.5f, Settings.SmallShadowThreshold, v => Settings.SmallShadowThreshold = v);
+            Slider(om, "Remove shadows smaller than (all objects, 0 = never)", 0f, Settings.SMALL_SHADOW_MAX, 0.5f, Settings.SmallShadowThreshold, v => Settings.SmallShadowThreshold = v);
 
             UIHelperBase ed = helper.AddGroup("Buildings");
             Checkbox(ed, "Do not draw a second time the distant buildings already in the merged block of their square", Settings.SkipDoubles, v => Settings.SkipDoubles = v);
@@ -276,15 +330,15 @@ namespace MoreFPS
 
             UIHelperBase o = helper.AddGroup("Occlusion culling - Ctrl+Shift+Alt+U measure, Ctrl+Shift+Alt+J real");
             Checkbox(o, "Really hide objects covered by buildings", Settings.RealOcclusion, v => Settings.RealOcclusion = v);
-            Slider(o, "Unreadable models only - fallback occluder: footprint %", 50f, 100f, 5f, Settings.OccluderFootprint * 100f, v => Settings.OccluderFootprint = v / 100f);
-            Slider(o, "Unreadable models only - fallback occluder: height %", 50f, 100f, 5f, Settings.OccluderHeight * 100f, v => Settings.OccluderHeight = v / 100f);
+            Slider(o, "Unreadable models only - fallback occluder: footprint %", Settings.FALLBACK_MIN * 100f, Settings.FALLBACK_MAX * 100f, 5f, Settings.OccluderFootprint * 100f, v => Settings.OccluderFootprint = v / 100f);
+            Slider(o, "Unreadable models only - fallback occluder: height %", Settings.FALLBACK_MIN * 100f, Settings.FALLBACK_MAX * 100f, 5f, Settings.OccluderHeight * 100f, v => Settings.OccluderHeight = v / 100f);
             Checkbox(o, "Use terrain (hills) as occluder too", Settings.TerrainOccluder, v => Settings.TerrainOccluder = v);
             Checkbox(o, "Pause occlusion automatically where it does not pay off", Settings.AutoPause, v => Settings.AutoPause = v);
             Checkbox(o, "Large Procedural Objects hide what is behind them (occluders, like buildings)", Settings.PoOccluders, v => Settings.PoOccluders = v);
-            Slider(o, "Procedural Objects as occluders: minimum size in metres (second longest side of the object)", 4f, 40f, 1f, Settings.PoMinSize, v => Settings.PoMinSize = v);
+            Slider(o, "Procedural Objects as occluders: minimum size in metres (second longest side of the object)", Settings.PO_SIZE_MIN, Settings.PO_SIZE_MAX, 1f, Settings.PoMinSize, v => Settings.PoMinSize = v);
             Checkbox(o, "Hidden buildings and trees with visible shadow: draw shadow only", Settings.ShadowOnly, v => Settings.ShadowOnly = v);
-            Slider(o, "Buffer resolution (0 low 256x144, 1 medium 384x216, 2 high 512x288)", 0f, 2f, 1f, Settings.OcclusionResolution, v => Settings.OcclusionResolution = (int)v);
-            Slider(o, "Occlusion cores (0 = automatic, here " + Occlusion.AutomaticCores() + "; applies after restart)", 0f, 16f, 1f, Settings.OcclusionCores, v => Settings.OcclusionCores = (int)v);
+            Slider(o, "Buffer resolution (0 low 256x144, 1 medium 384x216, 2 high 512x288)", 0f, Settings.RESOLUTION_MAX, 1f, Settings.OcclusionResolution, v => Settings.OcclusionResolution = (int)v);
+            Slider(o, "Occlusion cores (0 = automatic, here " + Occlusion.AutomaticCores() + "; applies after restart)", 0f, Settings.CORES_MAX, 1f, Settings.OcclusionCores, v => Settings.OcclusionCores = (int)v);
             for (int k = 0; k < Occlusion.CATEGORY_COUNT; k++)
             {
                 int idx = k;
@@ -320,7 +374,8 @@ namespace MoreFPS
                 if (!ToolManager.exists || ToolManager.instance.m_properties == null) return false;
                 return (ToolManager.instance.m_properties.m_mode & ItemClass.Availability.Game) == 0;
             }
-            catch (Exception) { return false; }
+            // [revision 39] not known: as in the editors
+            catch (Exception e) { Log("game mode not recognized", e); return true; }
         }
 
         public static void Activate()
@@ -341,11 +396,13 @@ namespace MoreFPS
                 + (Patch.ErrorText.Length > 0 ? ", error: " + Patch.ErrorText : "")
                 + ". " + (Patch.PoState.Length > 0 ? Patch.PoState : "PO: -") + ". " + (Patch.ImtState.Length > 0 ? Patch.ImtState : "IMT: -")
                 + (Patch.ViewTestState.Length > 0 ? ". " + Patch.ViewTestState : "")
+                + (Occlusion.AreasState.Length > 0 ? ". " + Occlusion.AreasState : "")
                 + ". Occlusion: " + (Occlusion.Active ? "on" : "off"), null);
         }
 
         public static void Deactivate()
         {
+            Settings.SaveIfChanged();   // [revision 39] city or mod closed with the panel still open
             Patch.Remove();
             Occlusion.Deactivate();
             Occlusion.PoCityEnd();   // [revision 10] no Procedural Objects kept in memory after the city is closed
@@ -760,29 +817,50 @@ namespace MoreFPS
             return true;
         }
 
+        // [revision 39] __state of the hooks that change a state for the duration of the draw: 0 = the prefix did not run (another
+        // mod threw or skipped the method before it), so there is nothing to give back; otherwise bit 0 set + the values from before.
+        // The finalizers put those values back instead of counting down: running twice, or without the prefix, does no harm.
+
         // Prefix on the "final" overloads of PropInstance.RenderInstance
-        public static bool Prefix(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle)
+        public static bool Prefix(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle, out int __state)
+        {
+            __state = Occlusion.Children << 1 | 1;
+            return Begin(cameraInfo, info, position, scale, angle);
+        }
+
+        public static void Finalizer(int __state) { if (__state != 0) End(__state >> 1); }
+
+        // end of a prop (also of those of Intersection Marking Tool): children = value of Occlusion.Children before it
+        public static void End(int children) { NoShadow = false; Occlusion.childShadowTicket = 0; Occlusion.Children = children; }
+
+        // true = the prop is drawn. The body is inside the try, not in a method of its own: this runs for every prop
+        static bool Begin(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle)
         {
             Occlusion.Children++;
-            // [revision 13] ScaleSeen returns immediately (doing nothing) when scale / scaleMax * 1.2 does not exceed the
-            // factor already recorded, which never goes below 1.25: with scale <= scaleMax (and scaleMax > 0.01) that
-            // ratio is at most 1.2. This is the case for almost all props: no call and no division for them.
-            if ((object)info != null && Occlusion.Active)
+            try
             {
-                float sm = info.m_maxScale;
-                if (!(sm > 0.01f && scale <= sm)) Occlusion.ScaleSeen(false, scale, sm);
+                // [revision 13] ScaleSeen returns immediately (doing nothing) when scale / scaleMax * 1.2 does not exceed the
+                // factor already recorded, which never goes below 1.25: with scale <= scaleMax (and scaleMax > 0.01) that
+                // ratio is at most 1.2. This is the case for almost all props: no call and no division for them.
+                if ((object)info != null && Occlusion.Active)
+                {
+                    float sm = info.m_maxScale;
+                    if (!(sm > 0.01f && scale <= sm)) Occlusion.ScaleSeen(false, scale, sm);
+                }
+                bool shadow;
+                bool visible = EvaluateProp(cameraInfo, info, position, scale, angle, false, out shadow);
+                NoShadow = visible && shadow;
+                // [revision 7] shadow not already removed by the prop rule: ticket for the general rule
+                if (Occlusion.SmallShadowsActive)
+                {
+                    Occlusion.childShadowTicket = 0;
+                    // decals cast no shadow (shader without a shadow pass): no calculation for them
+                    if (visible && !shadow && (object)info != null && !info.m_isDecal) Occlusion.PropShadow(info, position, scale, FreeRotation, false);
+                }
+                return visible;
             }
-            bool shadow;
-            bool visible = EvaluateProp(cameraInfo, info, position, scale, angle, false, out shadow);
-            NoShadow = visible && shadow;
-            // [revision 7] shadow not already removed by the prop rule: ticket for the general rule
-            if (Occlusion.SmallShadowsActive)
-            {
-                Occlusion.childShadowTicket = 0;
-                // decals cast no shadow (shader without a shadow pass): no calculation for them
-                if (visible && !shadow && (object)info != null && !info.m_isDecal) Occlusion.PropShadow(info, position, scale, FreeRotation, false);
-            }
-            return visible;
+            // an error in our own checks: the game draws the prop, with its shadow (the finalizer gives the state back)
+            catch (Exception ex) { Loading.LogOnce("props", ex); NoShadow = false; Occlusion.childShadowTicket = 0; return true; }
         }
 
         // overload with full rotation or matrix (parade floats, props carried by vehicles): the object can be
@@ -794,32 +872,33 @@ namespace MoreFPS
         // Quaternion. Before, only the 11-parameter one was hooked, which does not know that the rotation is only around the vertical:
         // all those props were treated as rotatable in 3D (larger sphere for occlusion, decals without
         // orientation). Now they are evaluated at the 9/10 entry with the real angle; inside, the 11-parameter one redoes nothing.
-        static int insideExternal;
+        static bool insideExternal;
 
-        public static bool PrefixExternal(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle)
+        public static bool PrefixExternal(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle, out int __state)
         {
-            bool r = Prefix(cameraInfo, info, position, scale, angle);
-            insideExternal++;
-            return r;
+            __state = Occlusion.Children << 2 | (insideExternal ? 2 : 0) | 1;
+            insideExternal = true;
+            return Begin(cameraInfo, info, position, scale, angle);
         }
 
-        public static void PostfixExternal() { if (insideExternal > 0) insideExternal--; Postfix(); }
-        // every frame (camera hook): if a game draw call failed, the postfix did not run
-        public static void ClearExternal() { insideExternal = 0; }
-
-        public static bool PrefixFree(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle, out bool __state)
+        public static void FinalizerExternal(int __state)
         {
-            // called by a 9/10 overload already evaluated: nothing to redo
-            if (insideExternal > 0) { __state = false; return true; }
-            __state = true;
+            if (__state == 0) return;
+            insideExternal = (__state & 2) != 0;
+            End(__state >> 2);
+        }
+        // every frame (camera hook), as a second safety
+        public static void ClearExternal() { insideExternal = false; }
+
+        public static bool PrefixFree(RenderManager.CameraInfo cameraInfo, PropInfo info, Vector3 position, float scale, float angle, out int __state)
+        {
+            // called by a 9/10 overload already evaluated: nothing to redo, nothing to give back
+            if (insideExternal) { __state = 0; return true; }
+            __state = Occlusion.Children << 1 | 1;   // same form as in Prefix: same finalizer
             FreeRotation = true;
-            try { return Prefix(cameraInfo, info, position, scale, angle); }
+            try { return Begin(cameraInfo, info, position, scale, angle); }
             finally { FreeRotation = false; }
         }
-
-        public static void PostfixFree(bool __state) { if (__state) Postfix(); }
-
-        public static void Postfix() { NoShadow = false; Occlusion.childShadowTicket = 0; if (Occlusion.Children > 0) Occlusion.Children--; }
 
         // Prefix on Graphics.DrawMesh(..., bool castShadows, bool receiveShadows, bool useLightProbes)
         public static bool PrefixDrawMesh(Mesh mesh, ref Matrix4x4 matrix, Material material, int layer, Camera camera, int submeshIndex, MaterialPropertyBlock properties, ref bool castShadows, bool receiveShadows)
@@ -865,14 +944,15 @@ namespace MoreFPS
         public static void PrefixLod(out int __state)
         {
             // [revision 7] also the small-shadow tickets: the group is made of other objects
-            __state = (Occlusion.ShadowOnlyActive ? 1 : 0) | (Occlusion.LanesOnlyActive ? 2 : 0) | (Occlusion.objectShadowTicket << 8) | (Occlusion.childShadowTicket << 16);
+            __state = 4 | (Occlusion.ShadowOnlyActive ? 1 : 0) | (Occlusion.LanesOnlyActive ? 2 : 0) | (Occlusion.objectShadowTicket << 8) | (Occlusion.childShadowTicket << 16);
             Occlusion.ShadowOnlyActive = false;
             Occlusion.LanesOnlyActive = false;
             Occlusion.objectShadowTicket = 0; Occlusion.childShadowTicket = 0;
         }
 
-        public static void PostfixLod(int __state)
+        public static void FinalizerLod(int __state)
         {
+            if (__state == 0) return;
             Occlusion.ShadowOnlyActive = (__state & 1) != 0;
             Occlusion.LanesOnlyActive = (__state & 2) != 0;
             Occlusion.objectShadowTicket = (__state >> 8) & 255; Occlusion.childShadowTicket = (__state >> 16) & 255;
@@ -1214,7 +1294,8 @@ namespace MoreFPS
             if (mainKeys && Input.GetKeyDown(KeyCode.K) && abPhase < 0)   // [revision 28] not during the A/B test
             {
                 Settings.Enabled = !Settings.Enabled;
-                Settings.Save();
+                Settings.MarkChanged();
+                if (!Panel.IsOpen) Settings.SaveIfChanged();   // with the panel open: written when it is closed
                 ShowMessage("Culling " + (Settings.Enabled ? "ON" : "OFF") + " | " + State(), 6f);
             }
             if (mainKeys && Input.GetKeyDown(KeyCode.L)) Settings.Statistics = !Settings.Statistics;
@@ -1239,7 +1320,8 @@ namespace MoreFPS
             if (advancedKeys && Input.GetKeyDown(KeyCode.J))
             {
                 Settings.RealOcclusion = !Settings.RealOcclusion;
-                Settings.Save();
+                Settings.MarkChanged();
+                if (!Panel.IsOpen) Settings.SaveIfChanged();   // with the panel open: written when it is closed
                 if (Settings.RealOcclusion && !Occlusion.Active) Occlusion.Activate();
                 ShowMessage("REAL occlusion culling: " + (Settings.RealOcclusion ? "ON (hides covered objects)" : "off (measuring only)"), 5f);
             }
@@ -1395,7 +1477,7 @@ namespace MoreFPS
 
         public static void PrefixManager() { inManager = true; skipLod = false; }
         // finalizers (also when the game method throws): no flag stays set after the walk
-        public static void ManagerFinalizer() { inManager = false; skipLod = false; }
+        public static void FinalizerManager() { inManager = false; skipLod = false; }
 
         // Building.RenderInstance(CameraInfo, ushort, int): decides for this building (the game calls it only from the walk)
         public static void PrefixBuilding(ref Building __instance, ushort buildingID, int layerMask, out bool __state)
@@ -1439,7 +1521,7 @@ namespace MoreFPS
             catch (Exception ex) { Loading.LogOnce("buildings already in a block", ex); skipLod = false; }
         }
 
-        public static void BuildingFinalizer(bool __state) { skipLod = __state; }
+        public static void FinalizerBuilding(bool __state) { skipLod = __state; }
 
         // BuildingAI.RenderMesh, main model: skipped only when the game would draw the LOD model (the full model,
         // if near enough for it, is still drawn)

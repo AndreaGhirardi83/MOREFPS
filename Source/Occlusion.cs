@@ -356,17 +356,28 @@ namespace MoreFPS
             __state = Stopwatch.GetTimestamp(); insideManager = true;
         }
 
-        // [revision 30] before RenderManager.UpdateCameraInfo, first of all prefixes: while the game changes the camera data
+        // [revision 30] before RenderManager.UpdateCameraInfo: while the game changes the camera data
         // (and until PostfixView prepares them again, also if the game method throws) the original code runs
         public static void PrefixView() { ViewTest.Ready = null; }
 
-        // [revision 30] after RenderManager.UpdateCameraInfo, last of all postfixes: data of the quick view test
+        // [revision 30] after RenderManager.UpdateCameraInfo: data of the quick view test
         public static void PostfixView()
         {
             try { ViewTest.Prepare(RenderManager.instance.CurrentCameraInfo); }
             catch (Exception ex) { Loading.LogOnce("view test (after the camera)", ex); ViewTest.Ready = null; }
         }
-        public static void PostfixManager(long __state) { frameManagerTicks += Stopwatch.GetTimestamp() - __state; insideManager = false; }
+        // finalizer; __state 0 = the prefix did not run: no start time to measure from. By reference and cleared, so that a second run
+        // (Harmony repeats the finalizers if one of another mod throws) does not count the same time twice
+        public static void FinalizerManager(ref long __state)
+        {
+            insideManager = false;
+            if (__state != 0) frameManagerTicks += Stopwatch.GetTimestamp() - __state;
+            __state = 0;
+        }
+
+        // [revision 39] __state of the hooks that may set ShadowOnlyActive or LanesOnlyActive: 0 = the prefix did not run (nothing to
+        // give back), otherwise bit 0 set, the previous value in bit 1 and, for trees and segments, the previous Children from bit 2
+        static int SaveState(bool previous) { return previous ? 3 : 1; }
 
         // ---- [revision 8] Unity time to draw the main camera (culling, submitting draws, shadows):
         // from Camera.onPreCull to Camera.onPostRender of the RenderManager.CurrentCameraInfo camera, on the main
@@ -1044,7 +1055,8 @@ namespace MoreFPS
                     // [revision 10] jobPoBelow: see below, where the PO occluders of this calculation are set
                     if (cp.y < groundHeight + 0.5f) { jobTerrain = false; camBelowTerrain = true; jobPoBelow = true; }
                 }
-                catch (Exception) { }
+                // [revision 39] not known if the camera is below the ground: as if it were, neither the terrain nor those POs hide anything
+                catch (Exception ex) { Loading.LogOnce("ground below the camera", ex); jobTerrain = false; camBelowTerrain = true; jobPoBelow = true; heightTested = true; }
             }
             // world changes arrived up to here: they are recorded before starting, so the buffer includes them all and carries
             // their stamp (those arriving during or after the calculation will have a higher stamp)
@@ -1069,7 +1081,7 @@ namespace MoreFPS
             if (!heightTested && jobPo.n > 0)
             {
                 try { if (cp.y < TerrainManager.instance.SampleDetailHeight(cp) + 0.5f) jobPoBelow = true; }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.LogOnce("ground below the camera", ex); jobPoBelow = true; }
             }
             done.Reset();
             jobFinished = false;
@@ -1483,7 +1495,7 @@ namespace MoreFPS
                 }
                 neverOccluders = l.ToArray();
             }
-            catch (Exception ex) { Loading.LogOnce("never_occluders.txt", ex); neverOccluders = new string[0]; }
+            catch (Exception ex) { Loading.LogOnce("never_occluders.txt", ex); }   // [revision 39] the list read before stays
         }
         public static bool IsNeverOccluder(string name)
         {
@@ -1551,7 +1563,8 @@ namespace MoreFPS
                     if (t != null && t.Length > 0 && t.Length < 20 * 3 && !HasParts(info)) return true;
                 }
             }
-            catch (Exception) { }
+            // [revision 39] a model that cannot be read hides nothing
+            catch (Exception ex) { Loading.LogOnce("model of a building", ex); return true; }
             return false;
         }
 
@@ -1565,7 +1578,10 @@ namespace MoreFPS
             if (DoesNotCover(info))
             {
                 infoOcc[idx] = EMPTY; nonOccluders++;
-                LogExcluded(info, MaterialDoesNotCover(info.m_material) ? MaterialReason(info.m_material) : "under 20 triangles");
+                string reason;
+                try { reason = MaterialDoesNotCover(info.m_material) ? MaterialReason(info.m_material) : "under 20 triangles"; }
+                catch (Exception) { reason = "unreadable model"; }
+                LogExcluded(info, reason);
                 return;
             }
             if (IsNeverOccluder(info.name)) { infoOcc[idx] = EMPTY; nonOccluders++; LogExcluded(info, "in never_occluders.txt"); return; }   // [revision 19]
@@ -1898,7 +1914,8 @@ namespace MoreFPS
             if (a == null) return true;
             const float M = 0.6f;
             for (int i = 0; i + 5 < a.Length; i += 6)
-                if (a[i] < oi.mnx - M || a[i + 3] > oi.mxx + M || a[i + 1] < oi.mny - M || a[i + 4] > oi.mxy + M || a[i + 2] < oi.mnz - M || a[i + 5] > oi.mxz + M) return false;
+                if (!(a[i] <= a[i + 3] && a[i + 1] <= a[i + 4] && a[i + 2] <= a[i + 5])
+                    || a[i] < oi.mnx - M || a[i + 3] > oi.mxx + M || a[i + 1] < oi.mny - M || a[i + 4] > oi.mxy + M || a[i + 2] < oi.mnz - M || a[i + 5] > oi.mxz + M) return false;
             return true;
         }
         static float[] ReadBoxes(BinaryReader r)
@@ -4666,7 +4683,8 @@ namespace MoreFPS
                                 Mathf.Min(Mathf.Min(tm.SampleRawHeightSmooth(new Vector3(bx, 0f, bz + 64f)), tm.SampleRawHeightSmooth(new Vector3(bx + 64f, 0f, bz + 64f))), tm.SampleRawHeightSmooth(new Vector3(bx + 32f, 0f, bz + 32f))));
                             if (tmin - 2f < areaMinY) areaMinY = tmin - 2f;
                         }
-                        catch (Exception) { }
+                        // [revision 39] unknown ground: the lowest one the game can have (height 0)
+                        catch (Exception ex) { Loading.LogOnce("ground below a cell", ex); if (-2f < areaMinY) areaMinY = -2f; }
                         cellBounds[k0] = areaMinX; cellBounds[k0 + 1] = areaMinY; cellBounds[k0 + 2] = areaMinZ; cellBounds[k0 + 3] = areaMaxX; cellBounds[k0 + 4] = areaMaxY; cellBounds[k0 + 5] = areaMaxZ;
                     }
                     cellVersionComputed[c] = ver;
@@ -5546,9 +5564,9 @@ namespace MoreFPS
             DrawIcon(ci, cat, kind, id, problems, p);
         }
 
-        public static bool PrefixBuilding(ref Building __instance, RenderManager.CameraInfo cameraInfo, ushort buildingID, int layerMask, out bool __state)
+        public static bool PrefixBuilding(ref Building __instance, RenderManager.CameraInfo cameraInfo, ushort buildingID, int layerMask, out int __state)
         {
-            __state = ShadowOnlyActive;
+            __state = SaveState(ShadowOnlyActive);
             if (SmallShadowsActive) { objectShadowTicket = CAT_BUILDINGS + 1; objId = buildingID; objectShadowState = 0; childShadowTicket = 0; }   // [revision 7]
             if (!Active) return true;
             try
@@ -5638,7 +5656,7 @@ namespace MoreFPS
         }
 
         // restores the previous state (a tree inside a building must not turn off the building state)
-        public static void PostfixShadowOnly(bool __state) { ShadowOnlyActive = __state; objectShadowTicket = 0; }
+        public static void FinalizerBuilding(int __state) { if (__state == 0) return; ShadowOnlyActive = (__state & 2) != 0; objectShadowTicket = 0; }
 
         // ---- roads and intersections: the game box is ~5 m tall; the lane props (street lights, trees) are added
         //      only if the game draws them at that distance
@@ -6405,7 +6423,8 @@ namespace MoreFPS
                     }
                     if (mn.y > tq + 1.5f) { shadow = true; terrainHeight = tq; }
                 }
-                catch (Exception) { }
+                // [revision 39] unknown ground: the lowest one the game can have (height 0), so its shadow counts and falls far
+                catch (Exception ex) { Loading.LogOnce("ground below a network", ex); shadow = true; terrainHeight = 0f; }
             }
             int r;
             if (np > 0)
@@ -6433,9 +6452,9 @@ namespace MoreFPS
             return hiddenNow;
         }
 
-        public static bool PrefixSegment(RenderManager.CameraInfo cameraInfo, ushort segmentID, int layerMask, out bool __state)
+        public static bool PrefixSegment(RenderManager.CameraInfo cameraInfo, ushort segmentID, int layerMask, out int __state)
         {
-            __state = LanesOnlyActive;
+            __state = Children << 2 | SaveState(LanesOnlyActive);
             Children = 0;
             if (SmallShadowsActive) { objectShadowTicket = CAT_ROADS + 1; objId = segmentID; objectShadowState = 0; childShadowTicket = 0; }   // [revision 7]
             memoInfoIdx = segmentID; memoOk = false; memoTerrainOk = false;
@@ -6500,7 +6519,7 @@ namespace MoreFPS
                         else { Vector3 bc = b.center; tq = NetworkTerrain(segmentID, bc.x, bc.z); }   // [revision 13] with memory
                         if (mn.y > tq + 1.5f) terrainHeight = tq;
                     }
-                    catch (Exception) { }
+                    catch (Exception ex) { Loading.LogOnce("ground below a road", ex); terrainHeight = 0f; }   // as in TestNetwork
                     int np = 0;
                     try { np = SegmentPieces(segmentID, ni); } catch (Exception) { np = 0; }
                     int r;
@@ -6532,9 +6551,9 @@ namespace MoreFPS
         // of terrain): only with the exact buffer of this frame, box widened by 2 m on the sides and below and
         // 4 m above (cliff details), water of the two animation frames, shadow that can fall up to 50 m
         // lower. The terrain casts shadows: if the tile is covered but its shadow is not, only the shadow is drawn.
-        public static bool PrefixTerrain(TerrainPatch __instance, int level, int x, int z, Vector3 position, float patchSize, out bool __state)
+        public static bool PrefixTerrain(TerrainPatch __instance, int level, int x, int z, Vector3 position, float patchSize, out int __state)
         {
-            __state = ShadowOnlyActive;
+            __state = SaveState(ShadowOnlyActive);
             if (!Active || !Settings.Enabled) return true;
             try
             {
@@ -6560,7 +6579,8 @@ namespace MoreFPS
             return true;
         }
 
-        public static void PostfixTerrain(bool __state) { ShadowOnlyActive = __state; }
+        // terrain tiles and distant blocks
+        public static void FinalizerShadowOnly(int __state) { if (__state != 0) ShadowOnlyActive = (__state & 2) != 0; }
 
         // ================= distant blocks. Beyond the distance of single objects the game merges the LOD models of all the
         // objects of a 384 m square (RenderGroup, one per type: buildings, trees, props, networks...) and, farther away, of
@@ -6593,8 +6613,14 @@ namespace MoreFPS
             catch (Exception ex) { Loading.LogOnce("layers", ex); }
             // covered problem icons are hidden (like objects); never arrows and lights
             try { int l = NotificationManager.instance.m_notificationLayer; if (l >= 0 && l < 32) ok[l] = true; } catch (Exception) { }
-            try { int l = NetManager.instance.m_arrowLayer; if (l >= 0 && l < 32) ok[l] = false; } catch (Exception) { }
-            try { int l = RenderManager.instance.lightSystem.m_lightLayer; if (l >= 0 && l < 32) ok[l] = false; } catch (Exception) { }
+            try
+            {
+                int arrows = NetManager.instance.m_arrowLayer, lights = RenderManager.instance.lightSystem.m_lightLayer;
+                if (arrows >= 0 && arrows < 32) ok[arrows] = false;
+                if (lights >= 0 && lights < 32) ok[lights] = false;
+            }
+            // [revision 39] not known which layers they are: no distant block is hidden
+            catch (Exception ex) { Loading.LogOnce("layers of arrows and lights", ex); ok = new bool[32]; }
             solidLayers = ok;
         }
 
@@ -6632,7 +6658,7 @@ namespace MoreFPS
         static int[] areaVersionComputed = new int[AREA_GRID * AREA_GRID];    // version for which the rectangle was computed (-1 = never)
         static bool areasStarted;
         public static string AreasState = "";
-        public static bool AreasAllowed = true;
+        public static bool AreasAllowed;   // [revision 39] off until Patch.CheckAreas has proved that no other mod changes the squares
         static int areaBudgetFrame = -1;
         static long areaTicksFrame;
 
@@ -6654,7 +6680,7 @@ namespace MoreFPS
         // RenderManager.UpdateGroup(x, z, layer): the game signals that the content of the square has changed
         public static void PrefixNotifications() { NotificationsOnly = true; }
         // finalizer: always runs, even if the game method fails (otherwise the signal would stay on)
-        public static void PostfixNotifications() { NotificationsOnly = false; }
+        public static void FinalizerNotifications() { NotificationsOnly = false; }
 
         public static void PostfixUpdateGroup(int x, int z)
         {
@@ -6883,7 +6909,7 @@ namespace MoreFPS
                         }
                     if (tmin - 2f < areaMinY) areaMinY = tmin - 2f;
                 }
-                catch (Exception) { }
+                catch (Exception ex) { Loading.LogOnce("ground below an area", ex); if (-2f < areaMinY) areaMinY = -2f; }   // as for the cells
             }
             if (n == 0) { areaBounds[k] = float.NaN; }
             else { areaBounds[k] = areaMinX; areaBounds[k + 1] = areaMinY; areaBounds[k + 2] = areaMinZ; areaBounds[k + 3] = areaMaxX; areaBounds[k + 4] = areaMaxY; areaBounds[k + 5] = areaMaxZ; }
@@ -7151,9 +7177,9 @@ namespace MoreFPS
         }
         static long areaObjects, nearAreas, nearAreasHidden;
 
-        public static bool PrefixGroup(RenderGroup.MeshLayer layer, out bool __state)
+        public static bool PrefixGroup(RenderGroup.MeshLayer layer, out int __state)
         {
-            __state = ShadowOnlyActive;
+            __state = SaveState(ShadowOnlyActive);
             if (!Active || !Settings.Enabled || layer == null) return true;
             try { return !TestBlock(layer.m_bounds.min, layer.m_bounds.max, layer.m_shadows, layer.m_layer); }
             catch (Exception ex) { Loading.LogOnce("distant blocks", ex); return true; }
@@ -7224,9 +7250,9 @@ namespace MoreFPS
             return found;
         }
 
-        public static bool PrefixMega(MegaRenderGroup __instance, MegaRenderGroup.MeshLayer layer, out bool __state)
+        public static bool PrefixMega(MegaRenderGroup __instance, MegaRenderGroup.MeshLayer layer, out int __state)
         {
-            __state = ShadowOnlyActive;
+            __state = SaveState(ShadowOnlyActive);
             if (!Active || !Settings.Enabled || layer == null) return true;
             try
             {
@@ -7238,9 +7264,7 @@ namespace MoreFPS
             catch (Exception ex) { Loading.LogOnce("large distant blocks", ex); return true; }
         }
 
-        public static void PostfixBlock(bool __state) { ShadowOnlyActive = __state; }
-
-        public static void PostfixSegment(bool __state) { LanesOnlyActive = __state; Children = 0; objectShadowTicket = 0; }
+        public static void FinalizerSegment(int __state) { if (__state == 0) return; LanesOnlyActive = (__state & 2) != 0; Children = __state >> 2; objectShadowTicket = 0; }
 
         // [revision 4] The game calls NetNode.RenderInstance for EVERY node of the nearby squares, but exits immediately (after
         // any problem icon) if: the network layer is not among those drawn one by one in that square
@@ -7252,7 +7276,7 @@ namespace MoreFPS
 
         public static bool PrefixNode(RenderManager.CameraInfo cameraInfo, ushort nodeID, int layerMask)
         {
-            if (SmallShadowsActive) { objectShadowTicket = CAT_NODES + 1; objId = nodeID; objectShadowState = 0; childShadowTicket = 0; }   // [revision 7] (PostfixObject removes it)
+            if (SmallShadowsActive) { objectShadowTicket = CAT_NODES + 1; objId = nodeID; objectShadowState = 0; childShadowTicket = 0; }   // [revision 7] (FinalizerObject removes it)
             try
             {
                 NetNode[] buf = NetManager.instance.m_nodes.m_buffer;
@@ -7371,69 +7395,75 @@ namespace MoreFPS
         }
 
         // trees: body hidden but shadow visible -> shadow only (if active)
-        public static void PostfixTree(bool __state) { ShadowOnlyActive = __state; childShadowTicket = 0; if (Children > 0) Children--; }
+        public static void FinalizerTree(int __state) { if (__state == 0) return; ShadowOnlyActive = (__state & 2) != 0; childShadowTicket = 0; Children = __state >> 2; }
 
-        public static bool PrefixTree(RenderManager.CameraInfo cameraInfo, TreeInfo info, Vector3 position, float scale, out bool __state)
+        public static bool PrefixTree(RenderManager.CameraInfo cameraInfo, TreeInfo info, Vector3 position, float scale, out int __state)
         {
-            __state = ShadowOnlyActive;
+            __state = Children << 2 | SaveState(ShadowOnlyActive);
             Children++;
-            if ((object)info == null || (object)info.m_generatedInfo == null) return true;
-            if (SmallShadowsActive) TreeShadow(info, position, scale, -1);   // [revision 7]
-            // the scale must be recorded also for trees skipped by size (it is needed for the whole-area rectangles)
-            // [revision 13] called only if the scale exceeds the model's maximum (see Cull.Prefix): in the other
-            // cases ScaleSeen exited immediately doing nothing (ratio at most 1.2, factor never below 1.25)
-            if (Active)
+            // [revision 39] in a try, here and not in a method of its own: this runs for every tree
+            try
             {
-                float smx = info.m_maxScale;
-                if (!(smx > 0.01f && scale <= smx)) ScaleSeen(true, scale, smx);
-            }
-            // small and medium trees (below 15 m, already with the scale given by tree mods) too small on
-            // screen: they are not drawn. Large ones always stay.
-            if (Settings.Enabled && !Cull.Suspended && Settings.TreeThreshold > 0f && cameraInfo != null)
-            {
-                Vector3 sz = info.m_generatedInfo.m_size * scale;
-                if (sz.y < 15f)
+                if ((object)info == null || (object)info.m_generatedInfo == null) return true;
+                if (SmallShadowsActive) TreeShadow(info, position, scale, -1);   // [revision 7]
+                // the scale must be recorded also for trees skipped by size (it is needed for the whole-area rectangles)
+                // [revision 13] called only if the scale exceeds the model's maximum (see Cull.Prefix): in the other
+                // cases ScaleSeen exited immediately doing nothing (ratio at most 1.2, factor never below 1.25)
+                if (Active)
                 {
-                    Cull.Prepare(cameraInfo);
-                    TreesEvaluated++;
-                    float dist = (position + new Vector3(0f, sz.y * 0.5f, 0f) - Cull.camPos).magnitude;
-                    if (dist > 1f)
+                    float smx = info.m_maxScale;
+                    if (!(smx > 0.01f && scale <= smx)) ScaleSeen(true, scale, smx);
+                }
+                // small and medium trees (below 15 m, already with the scale given by tree mods) too small on
+                // screen: they are not drawn. Large ones always stay.
+                if (Settings.Enabled && !Cull.Suspended && Settings.TreeThreshold > 0f && cameraInfo != null)
+                {
+                    Vector3 sz = info.m_generatedInfo.m_size * scale;
+                    if (sz.y < 15f)
                     {
-                        int sl = SlotPos(CAT_TREES_S, position, 99);
-                        float f = smallTree[sl] && Settings.Hysteresis ? 1.25f : 1f;
-                        bool small = Mathf.Max(sz.y, Mathf.Max(sz.x, sz.z)) / dist * Cull.focal < Settings.TreeThreshold * f;
-                        smallTree[sl] = small;
-                        if (small) { SmallTreesCulled++; return false; }
+                        Cull.Prepare(cameraInfo);
+                        TreesEvaluated++;
+                        float dist = (position + new Vector3(0f, sz.y * 0.5f, 0f) - Cull.camPos).magnitude;
+                        if (dist > 1f)
+                        {
+                            int sl = SlotPos(CAT_TREES_S, position, 99);
+                            float f = smallTree[sl] && Settings.Hysteresis ? 1.25f : 1f;
+                            bool small = Mathf.Max(sz.y, Mathf.Max(sz.x, sz.z)) / dist * Cull.focal < Settings.TreeThreshold * f;
+                            smallTree[sl] = small;
+                            if (small) { SmallTreesCulled++; return false; }
+                        }
                     }
                 }
+                if (!Active) return true;
+                if (Prepare() == 0) return true;
+                Vector3 s = info.m_generatedInfo.m_size * scale;
+                int cat = s.y < 5f ? CAT_TREES_S : (s.y < 15f ? CAT_TREES_M : CAT_TREES_L);
+                long t0 = BeginTiming();
+                int slot = SlotPos(cat, position, 0);
+                if (IsRecentlyVisible(slot, cat)) { EndTiming(t0, cat); return true; }
+                if (IsRememberedHidden(slot, cat)) { EndTiming(t0, cat); return false; }
+                float rx = Mathf.Max(s.x, s.z) * 0.5f;
+                float tx0 = position.x - rx, tz0 = position.z - rx, tx1 = position.x + rx, ty1 = position.y + s.y, tz1 = position.z + rx;
+                float tcy = position.y + s.y * 0.5f, shadowRadius = Mathf.Max(rx, s.y * 0.5f);
+                int r;
+                // [revision 6] cylinder test, then cell before the corners (same rectangle as PointsAABB)
+                if (CylinderHides(position.x, tcy, position.z, position.y, ty1, (rx < 0f ? -rx : rx) * 1.4142137f, 0f, shadowRadius, true)) r = 1;
+                else if (CellHides(tx0, position.y < ty1 ? position.y : ty1, tz0, tx1, position.y < ty1 ? ty1 : position.y, tz1, position.x, tcy, position.z, shadowRadius)) r = 1;
+                else
+                {
+                    PointsAABB(tx0, position.y, tz0, tx1, ty1, tz1);
+                    r = Evaluate(true, position.x, tcy, position.z, shadowRadius);
+                }
+                Remember(slot, r);
+                bool so;
+                bool skip = Outcome(cat, r, true, out so);
+                EndTiming(t0, cat);
+                if (skip) return false;
+                if (so) ShadowOnlyActive = true;
+                return true;
             }
-            if (!Active) return true;
-            if (Prepare() == 0) return true;
-            Vector3 s = info.m_generatedInfo.m_size * scale;
-            int cat = s.y < 5f ? CAT_TREES_S : (s.y < 15f ? CAT_TREES_M : CAT_TREES_L);
-            long t0 = BeginTiming();
-            int slot = SlotPos(cat, position, 0);
-            if (IsRecentlyVisible(slot, cat)) { EndTiming(t0, cat); return true; }
-            if (IsRememberedHidden(slot, cat)) { EndTiming(t0, cat); return false; }
-            float rx = Mathf.Max(s.x, s.z) * 0.5f;
-            float tx0 = position.x - rx, tz0 = position.z - rx, tx1 = position.x + rx, ty1 = position.y + s.y, tz1 = position.z + rx;
-            float tcy = position.y + s.y * 0.5f, shadowRadius = Mathf.Max(rx, s.y * 0.5f);
-            int r;
-            // [revision 6] cylinder test, then cell before the corners (same rectangle as PointsAABB)
-            if (CylinderHides(position.x, tcy, position.z, position.y, ty1, (rx < 0f ? -rx : rx) * 1.4142137f, 0f, shadowRadius, true)) r = 1;
-            else if (CellHides(tx0, position.y < ty1 ? position.y : ty1, tz0, tx1, position.y < ty1 ? ty1 : position.y, tz1, position.x, tcy, position.z, shadowRadius)) r = 1;
-            else
-            {
-                PointsAABB(tx0, position.y, tz0, tx1, ty1, tz1);
-                r = Evaluate(true, position.x, tcy, position.z, shadowRadius);
-            }
-            Remember(slot, r);
-            bool so;
-            bool skip = Outcome(cat, r, true, out so);
-            EndTiming(t0, cat);
-            if (skip) return false;
-            if (so) ShadowOnlyActive = true;
-            return true;
+            // an error in our own checks: the game draws the tree (the finalizer gives the state back)
+            catch (Exception ex) { Loading.LogOnce("trees", ex); childShadowTicket = 0; return true; }
         }
 
         // ====================================================================================================
@@ -7861,7 +7891,8 @@ namespace MoreFPS
             catch (Exception ex) { Loading.LogOnce("small shadows, Procedural Objects", ex); return false; }
         }
 
-        public static void PostfixObject() { objectShadowTicket = 0; }
+        // intersections, vehicles, parked cars
+        public static void FinalizerObject() { objectShadowTicket = 0; }
 
         // text for panel and statistics: shadows removed per frame, per category
         static readonly int[] SMALL_SHADOW_CAT = { CAT_ROADS, CAT_NODES, CAT_BUILDINGS, CAT_VEHICLES, CAT_PARKED, CAT_TREES_S, CAT_TREES_M, CAT_TREES_L, CAT_PROP, CAT_DECAL, CAT_IMT, CAT_PO };
@@ -7901,9 +7932,16 @@ namespace MoreFPS
 
         // ================================================================== text, preview, files
         static int areaSeconds;
+        // the other mods can hook in at any moment: looked at again every 10 seconds
+        static void CheckOtherMods()
+        {
+            try { Patch.CheckAreas(); } catch (Exception ex) { AreasAllowed = false; Loading.LogOnce("other mods on areas", ex); }
+            try { if (ViewTest.Allowed) Patch.CheckViewTest(); } catch (Exception ex) { ViewTest.Allowed = false; ViewTest.Ready = null; Loading.LogOnce("other mods on the view test", ex); }
+        }
+
         public static void CloseSecond(float frames, bool writeLog)
         {
-            if (++areaSeconds >= 10) { areaSeconds = 0; try { Patch.CheckAreas(); } catch (Exception ex) { Loading.LogOnce("other mods on areas", ex); } }
+            if (++areaSeconds >= 10) { areaSeconds = 0; CheckOtherMods(); }
             if (!Active) { OverlayText = ""; return; }
             double msRaster = rastersDone > 0 ? ticksRaster * 1000.0 / Stopwatch.Frequency / rastersDone : 0;
             double msTest = Math.Max(0L, ticksTest) * 1000.0 / Stopwatch.Frequency / Math.Max(1f, frames);

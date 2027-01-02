@@ -139,6 +139,7 @@ internal static class Program
         int n = CAMERAS * PER * 2;
         bool[] expected = new bool[n], obtained = new bool[n];
         int[] fastOnes = new int[1];
+        ViewTest.Allowed = true;   // [revision 39] in the game: Patch.CheckViewTest, no transpiler of another mod
         Execute(expected, false, null);
         Execute(obtained, true, fastOnes);
         long differentCount = 0;
@@ -155,7 +156,8 @@ internal static class Program
         // option off: never prepared
         MoreFPS.Settings.FastViewTest = false; ViewTest.Prepare(ready);
         Console.WriteLine("option off: prepared = {0}", ViewTest.Ready != null);
-        MoreFPS.Settings.FastViewTest = true;
+        MoreFPS.Settings.FastViewTest = true; ViewTest.Allowed = false; ViewTest.Prepare(ready);
+        Console.WriteLine("not allowed (another mod changes the method): prepared = {0}", ViewTest.Ready != null);
         return differentCount == 0 && othersDifferent == 0 ? 0 : 1;
     }
 

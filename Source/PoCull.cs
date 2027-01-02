@@ -12,6 +12,9 @@ namespace MoreFPS
 {
     public static class PoCull
     {
+        // the copy of the main dll this one is tied to (checked when it is loaded)
+        public static Assembly Core() { return typeof(Patch).Assembly; }
+
         public static MethodInfo FindMethod(string name)
         {
             return typeof(PoCull).GetMethod(name, BindingFlags.Public | BindingFlags.Static);

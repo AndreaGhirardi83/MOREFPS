@@ -16,6 +16,6 @@ namespace MoreFPS
     public static class ModVersion
     {
         // 0.<revision>
-        public const string Number = "0.37";
+        public const string Number = "0.39";
     }
 }

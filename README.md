@@ -88,7 +88,7 @@ Revision 28 (19 December 2026): full code review (several rounds, the last one f
 - A/B test: the setting saved and restored is the one from before the test (also if the test is interrupted, the city
   is unloaded or the settings are reloaded); a change made during the test applies after it (the panel button reads
   "Culling after test: ON/off"); Ctrl+Shift+K is ignored during the test; the ON phases wait for the terrain occluder.
-- The panel saves a change made less than one second before it is closed.
+- The panel saves a change made less than one second before it is closed (since revision 39 the panel writes only when it is closed).
 - Removed code that nothing used any more (unused overloads, an array that was never read, leftover test fields).
 - Terrain along roads: the finer rule of revision 26 is back (16 m sub-cells lowered only where a network that cuts the
   terrain really passes), now built on top of revision 25: the 64 m cells and the 256 m blocks use exactly the rule of
@@ -198,6 +198,31 @@ names differ (also the ones the mod looks up by name to install its Harmony patc
 - Two old names are kept on purpose: the installed folder and file `CullingIntelligente`, and the Harmony id
   `andrea.cullingintelligente`. Another mod of the author, "Fix Prestazioni" (not published), recognises this mod by them.
 
+Revision 39 (2 January 2027): changes after algernon's first look at the code. What is hidden and how does not change.
+(Number 38 was a test that was never published.)
+- Settings file: every value is checked when it is read. Not a number, infinite or badly written: the setting keeps its value; outside
+  the range of its slider: brought to the nearest limit. File, options page and panel share the same limits. The corrected rows are
+  listed in the game log.
+- The settings are written when the options page or the in-game panel is closed (or the city or the mod, with one of them open),
+  once and only if something changed; no longer at every step of a slider. Ctrl+Shift+K and Ctrl+Shift+Alt+J, used with the panel closed, write at once.
+- Every Harmony prefix that changes a state while the game draws gives it back in a finalizer, no longer in a postfix, so also when
+  the game method or a patch of another mod throws. The finalizers put back the values from before instead of counting down, and leave
+  them alone if the prefix did not run. One exception on purpose: the prefix that switches the quick view test off while the camera
+  changes; its postfix switches it on again, and after an error it stays off, which is the safe state.
+- An error inside the mod's own checks never stops or changes a draw: the prefixes of props, trees and IMT objects let the game draw,
+  and where an error used to count as "all fine" (ground below the camera or below an area, model of a building, game mode) it now
+  counts as the safe answer. Each is written once in the game log.
+- Whole areas are allowed only after positive proof that no other mod changes how the squares are drawn: all the methods found, all
+  the patch lists read to the end, this mod's own patch seen in them. An error used to count as "no other mod"; now it keeps them off.
+  `RenderManager.LateUpdate` is now checked also with FPS Booster, which renames it (until now it was silently skipped there). If the areas are off, the start line in the game log says why.
+- The same check, for transpilers, now guards the quick view test (the two `CameraInfo.Intersect` methods), before hooking and every 10 seconds.
+- Harmony priorities: Harmony's default everywhere, except `Priority.First` for the prefixes of props, trees and LOD groups and for the
+  prefixes around the managers and the camera update, and `Priority.Last` for the two postfixes of the camera update. The reasons are in
+  `Patch.cs`. Before: 10000, 20000 and their negatives on almost every patch.
+- The mod's own `AssemblyResolve` handler is gone: the game already has one that finds the loaded assemblies by name. Procedural Objects
+  and Intersection Marking Tool are looked for among the enabled mods of the game (`PluginManager`), no longer among all the assemblies
+  in memory, and are hooked only if the integration is tied to that same copy of them.
+
 ## Keys
 | Keys | What they do |
 |---|---|
@@ -238,6 +263,11 @@ compared with the unpatched game method.
 against a full walk over a random life of the squares; with `break` the rebuilds are not signalled and it must fail.
 `NetworkSizeCompare\` (revision 32, Mono, `network_size_compare.exe <path of MoreFPS.dll> <output file>`): size rules, lane skip and
 network boxes on a random city, every answer written bit by bit; run it on two builds and compare the files.
+`HookCleanupTest\` (revision 39): reading of the settings; the hooks installed on the real game methods (bodies replaced), to see that every
+state changed by a prefix is given back when the method ends, throws, is skipped by another mod, or when a prefix or a finalizer of another
+mod throws; detection of other mods' patches; the two integrations loaded as in the game; an error inside the mod's own checks. Not covered: the
+two `Graphics.DrawMesh`, which need the Unity engine. It can run in a desktop Mono or, without starting the game, in the game's own
+Mono runtime (`RunInGameMono.cs` in the same folder).
 They reference build-machine paths; adapt before use.
 
 ## License

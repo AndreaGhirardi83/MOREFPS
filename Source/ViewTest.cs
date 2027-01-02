@@ -23,6 +23,8 @@ namespace MoreFPS
         // the camera data prepared below belong to this object; null = the original code always runs.
         // It is a public field because the changed Intersect reads it directly
         public static RenderManager.CameraInfo Ready;
+        // [revision 39] off until Patch.CheckViewTest has verified that no other mod changes the code of the two Intersect methods
+        public static bool Allowed;
 
         // six planes: normal, distance (shadow offset included) and absolute value of the normal
         static float ax, ay, az, ad, aux, auy, auz, ak;
@@ -44,7 +46,7 @@ namespace MoreFPS
         public static void Prepare(RenderManager.CameraInfo c)
         {
             Ready = null;
-            if (c == null || !Settings.FastViewTest || !Settings.Enabled) return;
+            if (c == null || !Allowed || !Settings.FastViewTest || !Settings.Enabled) return;
             oA = c.m_planeA; oB = c.m_planeB; oC = c.m_planeC; oD = c.m_planeD; oE = c.m_planeE; oF = c.m_planeF;
             oBounds = c.m_bounds; oShadow = c.m_shadowOffset;
 
