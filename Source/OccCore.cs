@@ -385,11 +385,11 @@ namespace MoreFPS
             return Project(m, w, h, p, 0, n, out minW, out mnx, out mxx, out mny, out mxy);
         }
 
-        // [revision 5] as above, for points from "da" (included) to "a" (excluded)
-        public static bool Project(float[] m, int w, int h, float[] p, int da, int a, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
+        // [revision 5] as above, for points from "from" (included) to "to" (excluded)
+        public static bool Project(float[] m, int w, int h, float[] p, int from, int to, out float minW, out float mnx, out float mxx, out float mny, out float mxy)
         {
             minW = float.MaxValue; mnx = float.MaxValue; mxx = float.MinValue; mny = float.MaxValue; mxy = float.MinValue;
-            for (int v = da; v < a; v++)
+            for (int v = from; v < to; v++)
             {
                 float x = p[v * 3], y = p[v * 3 + 1], z = p[v * 3 + 2];
                 float cw = m[12] * x + m[13] * y + m[14] * z + m[15];
@@ -1085,7 +1085,7 @@ namespace MoreFPS
         {
             int NX = g.nx, NY = g.ny, NZ = g.nz, NXZ = NX * NZ;
             bool[] d = (bool[])inside.Clone();
-            short[] su = new short[NX * NY * NZ];          // consecutive interior voxels from here upward
+            short[] upRun = new short[NX * NY * NZ];          // consecutive interior voxels from here upward
             int[] heights = new int[NX], stack = new int[NX + 1];
             int[] counts = new int[NY];
             int[] levels = new int[NY]; int[] hs = new int[NY + 1]; int[] histogram = new int[NY + 2];
@@ -1098,14 +1098,14 @@ namespace MoreFPS
                 for (int k = 0; k < NXZ; k++)
                 {
                     int run = 0;
-                    for (int y = NY - 1; y >= 0; y--) { int i = y * NXZ + k; run = d[i] ? run + 1 : 0; su[i] = (short)run; }
+                    for (int y = NY - 1; y >= 0; y--) { int i = y * NXZ + k; run = d[i] ? run + 1 : 0; upRun[i] = (short)run; }
                 }
                 // starting levels: those where the most columns begin (at most 16)
                 int nl = 0;
                 for (int y = 0; y < NY; y++)
                 {
                     int c = 0;
-                    for (int k = 0; k < NXZ; k++) if (su[y * NXZ + k] >= hMin && (y == 0 || !d[(y - 1) * NXZ + k])) c++;
+                    for (int k = 0; k < NXZ; k++) if (upRun[y * NXZ + k] >= hMin && (y == 0 || !d[(y - 1) * NXZ + k])) c++;
                     counts[y] = c; if (c > 0) levels[nl++] = y;
                 }
                 if (nl > 16)
@@ -1119,7 +1119,7 @@ namespace MoreFPS
                     int y0 = levels[li], o = y0 * NXZ;
                     // candidate heights: the distinct values present (at most 10, taken at regular intervals)
                     for (int i = 0; i <= NY + 1; i++) histogram[i] = 0;
-                    for (int k = 0; k < NXZ; k++) histogram[su[o + k]]++;
+                    for (int k = 0; k < NXZ; k++) histogram[upRun[o + k]]++;
                     int nh = 0;
                     for (int h = NY - y0; h >= hMin; h--) if (histogram[h] > 0) hs[nh++] = h;
                     int step = nh > 10 ? (nh + 9) / 10 : 1;
@@ -1132,7 +1132,7 @@ namespace MoreFPS
                         for (int z = 0; z < NZ; z++)
                         {
                             int oz = o + z * NX;
-                            for (int x = 0; x < NX; x++) heights[x] = su[oz + x] >= H ? heights[x] + 1 : 0;
+                            for (int x = 0; x < NX; x++) heights[x] = upRun[oz + x] >= H ? heights[x] + 1 : 0;
                             int sp = 0;
                             for (int x = 0; x <= NX; x++)
                             {

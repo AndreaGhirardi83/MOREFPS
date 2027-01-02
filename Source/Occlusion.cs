@@ -3795,7 +3795,7 @@ namespace MoreFPS
         static bool IsOutOfView(int n)
         {
             float[] m = viewProjRead;
-            int sx = 0, dx = 0, gi = 0, su = 0, di = 0;
+            int left = 0, right = 0, below = 0, above = 0, behind = 0;
             for (int v = 0; v < n; v++)
             {
                 float x = pts[v * 3], y = pts[v * 3 + 1], z = pts[v * 3 + 2];
@@ -3803,13 +3803,13 @@ namespace MoreFPS
                 float cx = m[0] * x + m[1] * y + m[2] * z + m[3];
                 float cy = m[4] * x + m[5] * y + m[6] * z + m[7];
                 float w = cw * 1.03f;
-                if (cx > w) dx++;
-                if (cx < -w) sx++;
-                if (cy > w) su++;
-                if (cy < -w) gi++;
-                if (cw < 0f) di++;   // behind the camera (not "within 1 m in front": there an object can be visible)
+                if (cx > w) right++;
+                if (cx < -w) left++;
+                if (cy > w) above++;
+                if (cy < -w) below++;
+                if (cw < 0f) behind++;   // behind the camera (not "within 1 m in front": there an object can be visible)
             }
-            return dx == n || sx == n || su == n || gi == n || di == n;
+            return right == n || left == n || above == n || below == n || behind == n;
         }
 
         // [revision 5] IsOutOfView(8) and the projection of the 8 corners (OccCore.Project) in ONE single pass: before every
@@ -3824,7 +3824,7 @@ namespace MoreFPS
             float[] m = viewProjRead, p = pts;
             float m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m12 = m[12], m13 = m[13], m14 = m[14], m15 = m[15];
             int w = W, h = H;
-            int sx = 0, dx = 0, gi = 0, su = 0, di = 0;
+            int left = 0, right = 0, below = 0, above = 0, behindCount = 0;
             bool behind = false;
             float minW = float.MaxValue, mnx = float.MaxValue, mxx = float.MinValue, mny = float.MaxValue, mxy = float.MinValue;
             for (int k = 0; k < 24; k += 3)
@@ -3834,11 +3834,11 @@ namespace MoreFPS
                 float cx = m0 * x + m1 * y + m2 * z + m3;
                 float cy = m4 * x + m5 * y + m6 * z + m7;
                 float wl = cw * 1.03f;
-                if (cx > wl) dx++;
-                if (cx < -wl) sx++;
-                if (cy > wl) su++;
-                if (cy < -wl) gi++;
-                if (cw < 0f) di++;
+                if (cx > wl) right++;
+                if (cx < -wl) left++;
+                if (cy > wl) above++;
+                if (cy < -wl) below++;
+                if (cw < 0f) behindCount++;
                 if (cw < OccCore.NEAR) behind = true;
                 else if (!behind)
                 {
@@ -3850,7 +3850,7 @@ namespace MoreFPS
                     if (py < mny) mny = py; if (py > mxy) mxy = py;
                 }
             }
-            if (dx == 8 || sx == 8 || su == 8 || gi == 8 || di == 8) return true;
+            if (right == 8 || left == 8 || above == 8 || below == 8 || behindCount == 8) return true;
             prBehind = behind; prMinW = minW; prMnx = mnx; prMxx = mxx; prMny = mny; prMxy = mxy;
             return false;
         }
@@ -5815,21 +5815,21 @@ namespace MoreFPS
                     ushort fi = k == 0 ? fl : fr;
                     if (fi == 65535) continue;
                     NetInfo f = k == 0 ? sb[seg].LeftFenceInfo : sb[seg].RightFenceInfo;
-                    float lowSurface = -10f, su = 20f, maxOffset = 10f;
+                    float lowSurface = -10f, highSurface = 20f, maxOffset = 10f;
                     if (f != null)
                     {
                         NetworkBounds q = GetLimits(f, fi);
                         lowSurface = (q.hasMesh ? Mathf.Min(q.meshMin, 0f) : Mathf.Min(f.m_minHeight, 0f)) - q.extraY;
-                        su = (q.hasMesh ? Mathf.Max(q.meshMax, 0f) : Mathf.Max(f.m_maxHeight, 0f)) + q.extraY;
+                        highSurface = (q.hasMesh ? Mathf.Max(q.meshMax, 0f) : Mathf.Max(f.m_maxHeight, 0f)) + q.extraY;
                         float pos = 0f;
                         NetInfo owner = sb[seg].Info;
                         if (owner != null && owner.m_netAI != null)
                             pos = Mathf.Max(Mathf.Abs(owner.m_netAI.GetFencePosition(true)), Mathf.Abs(owner.m_netAI.GetFencePosition(false)));
                         maxOffset = pos + K_SIDE * Mathf.Max(q.hasMesh ? q.meshWidth : 0f, f.m_halfWidth) + q.extraSide + q.rad;
-                        su = Mathf.Max(su, q.top);
+                        highSurface = Mathf.Max(highSurface, q.top);
                     }
                     if (roadLow + lowSurface - 0.1f < mn.y) mn.y = roadLow + lowSurface - 0.1f;
-                    if (roadHigh + su + 0.1f > mx.y) mx.y = roadHigh + su + 0.1f;
+                    if (roadHigh + highSurface + 0.1f > mx.y) mx.y = roadHigh + highSurface + 0.1f;
                     mn.x -= maxOffset; mn.z -= maxOffset; mx.x += maxOffset; mx.z += maxOffset;
                 }
             }
@@ -5958,7 +5958,7 @@ namespace MoreFPS
 
         // withLimit: at most 150 readings per frame (camera turning toward an area never seen: thousands of
         // new nodes in one frame); beyond that, this time the node uses the game box (tall, safe)
-        static bool NodeHeights(ushort id, Bounds b0, bool withLimit, out float lowSurface, out float su)
+        static bool NodeHeights(ushort id, Bounds b0, bool withLimit, out float lowSurface, out float highSurface)
         {
             // [revision 13] as for segment stretches: center and half sizes, exact comparison (before min and max
             // with Unity's "==": eight calls per intersection at every frame); the age is checked first
@@ -5967,9 +5967,9 @@ namespace MoreFPS
                 Vector3 bc = b0.center, be = b0.extents;
                 Vector3[] lp = nodeLimits; int li = 2 * id;
                 if (lp[li].x == bc.x && lp[li].y == bc.y && lp[li].z == bc.z && lp[li + 1].x == be.x && lp[li + 1].y == be.y && lp[li + 1].z == be.z)
-                { lowSurface = nodeLow[id]; su = nodeHigh[id]; return !float.IsNaN(lowSurface); }
+                { lowSurface = nodeLow[id]; highSurface = nodeHigh[id]; return !float.IsNaN(lowSurface); }
             }
-            lowSurface = float.NaN; su = float.NaN;
+            lowSurface = float.NaN; highSurface = float.NaN;
             if (withLimit)
             {
                 if (nodeCountFrame != currentFrame) { nodeCountFrame = currentFrame; nodesRead = 0; }
@@ -6001,10 +6001,10 @@ namespace MoreFPS
                         if (p.y + extra > hi) hi = p.y + extra;
                     }
                 }
-                if (!float.IsNaN(lo + hi) && !float.IsInfinity(lo + hi)) { lowSurface = lo; su = hi; }
+                if (!float.IsNaN(lo + hi) && !float.IsInfinity(lo + hi)) { lowSurface = lo; highSurface = hi; }
             }
-            catch (Exception ex) { Loading.LogOnce("intersection heights", ex); lowSurface = float.NaN; su = float.NaN; }
-            nodeLow[id] = lowSurface; nodeHigh[id] = su;
+            catch (Exception ex) { Loading.LogOnce("intersection heights", ex); lowSurface = float.NaN; highSurface = float.NaN; }
+            nodeLow[id] = lowSurface; nodeHigh[id] = highSurface;
             nodeLimits[2 * id] = b0.center; nodeLimits[2 * id + 1] = b0.extents;   // [revision 13]
             nodeFrame[id] = currentFrame; nodeReady[id] = true;
             return !float.IsNaN(lowSurface);
@@ -6037,9 +6037,9 @@ namespace MoreFPS
                 other = true;
                 NetworkBounds lq = GetLimits(q, qi);
                 // models not readable: the heights declared by the author
-                float su = lq.hasMesh ? lq.meshMax : q.m_maxHeight, lowSurface = lq.hasMesh ? lq.meshMin : q.m_minHeight;
+                float highSurface = lq.hasMesh ? lq.meshMax : q.m_maxHeight, lowSurface = lq.hasMesh ? lq.meshMin : q.m_minHeight;
                 if (lowSurface < armsMin) armsMin = lowSurface;
-                if (su > armsMax) armsMax = su;
+                if (highSurface > armsMax) armsMax = highSurface;
                 if (lq.extraY > armsExtraY) armsExtraY = lq.extraY;
                 float side = Side(q, lq, K_SIDE);
                 if (side > armsSide) armsSide = side;
@@ -6056,18 +6056,18 @@ namespace MoreFPS
             if ((object)info == null) { b.Expand(new Vector3(10f, 20f, 10f)); return b; }
             NetworkBounds l = GetLimits(info, infoIdx);
             surfaceTop = b.max.y - info.m_maxHeight;
-            float lowSurface, su;
+            float lowSurface, highSurface;
             Vector3 mn = b.min, mx = b.max;
             float roadLow = b.min.y, roadHigh = b.max.y;   // surface heights for the fences (conservative if not readable)
             bool fences;
             bool other = MergeArms(id, info, infoIdx, l, out fences);   // [revision 36]
             if (l.hasMesh)
             {
-                if (NodeHeights(id, b, withLimit, out lowSurface, out su))
+                if (NodeHeights(id, b, withLimit, out lowSurface, out highSurface))
                 {
                     mn.y = Mathf.Max(mn.y + Mathf.Min(0f, armsMin) - 0.1f, lowSurface + armsMin - 0.1f);
-                    mx.y = Mathf.Min(mx.y + Mathf.Max(0f, armsMax) + 0.1f, su + armsMax + 0.1f);
-                    surfaceTop = su; roadLow = lowSurface; roadHigh = su;
+                    mx.y = Mathf.Min(mx.y + Mathf.Max(0f, armsMax) + 0.1f, highSurface + armsMax + 0.1f);
+                    surfaceTop = highSurface; roadLow = lowSurface; roadHigh = highSurface;
                 }
                 else
                 {
@@ -7702,9 +7702,9 @@ namespace MoreFPS
         {
             if ((object)info == null) return -1f;
             NetworkBounds l = GetLimits(info, infoIdx);
-            float su = l.hasMesh ? l.meshMax : info.m_maxHeight;
-            if (su < 0f) su = 0f;
-            return su + l.extraY;
+            float highSurface = l.hasMesh ? l.meshMax : info.m_maxHeight;
+            if (highSurface < 0f) highSurface = 0f;
+            return highSurface + l.extraY;
         }
 
         // height of the top above the terrain: surface at the ends and in the middle against the terrain below and at the two
@@ -7713,8 +7713,8 @@ namespace MoreFPS
         {
             NetSegment[] buf = smallShadowSegments;
             NetInfo info = buf[id].Info;
-            float su = NetworkTop(info, buf[id].m_infoIndex);
-            if (su < 0f) return -1f;
+            float highSurface = NetworkTop(info, buf[id].m_infoIndex);
+            if (highSurface < 0f) return -1f;
             Vector3 a = smallShadowNodes[buf[id].m_startNode].m_position, b = smallShadowNodes[buf[id].m_endNode].m_position, m = buf[id].m_middlePosition;
             float em = m.y - TerrainAt(m.x, m.z);
             float e = Mathf.Max(a.y - TerrainAt(a.x, a.z), Mathf.Max(b.y - TerrainAt(b.x, b.z), em));
@@ -7728,15 +7728,15 @@ namespace MoreFPS
                 if (side > 0f) e += side;
             }
             if (e < 0f) e = 0f;
-            return e + su;
+            return e + highSurface;
         }
 
         static float NodeHeight(int id)
         {
             NetNode[] buf = smallShadowNodes;
             NetInfo info = buf[id].Info;
-            float su = NetworkTop(info, buf[id].m_infoIndex);
-            if (su < 0f) return -1f;
+            float highSurface = NetworkTop(info, buf[id].m_infoIndex);
+            if (highSurface < 0f) return -1f;
             // [revision 36] the node also draws the models of its arms with another network
             for (int i = 0; i < 8; i++)
             {
@@ -7744,7 +7744,7 @@ namespace MoreFPS
                 if (sg == 0 || smallShadowSegments[sg].m_infoIndex == buf[id].m_infoIndex) continue;
                 float q = NetworkTop(smallShadowSegments[sg].Info, smallShadowSegments[sg].m_infoIndex);
                 if (q < 0f) return -1f;
-                if (q > su) su = q;
+                if (q > highSurface) highSurface = q;
             }
             Vector3 p = buf[id].m_position, ex = buf[id].m_bounds.extents;
             float w = Mathf.Max(info.m_halfWidth, Mathf.Max(ex.x, ex.z)) + 2f;
@@ -7753,7 +7753,7 @@ namespace MoreFPS
             float lx = tc - Mathf.Min(TerrainAt(p.x + w, p.z), TerrainAt(p.x - w, p.z)), lz = tc - Mathf.Min(TerrainAt(p.x, p.z + w), TerrainAt(p.x, p.z - w));
             float e = p.y - tc + (lx > 0f ? lx : 0f) + (lz > 0f ? lz : 0f);
             if (e < 0f) e = 0f;
-            return e + su;
+            return e + highSurface;
         }
 
         static bool ObjSegment(int id)
@@ -7852,11 +7852,11 @@ namespace MoreFPS
                 float r0 = 2f * (q.x * q.y + q.w * q.z), r1 = 1f - 2f * (q.x * q.x + q.z * q.z), r2 = 2f * (q.y * q.z - q.w * q.x);
                 float s = poScale;
                 float a0 = r0 * poMn.x * s, b0 = r0 * poMx.x * s, a1 = r1 * poMn.y * s, b1 = r1 * poMx.y * s, a2 = r2 * poMn.z * s, b2 = r2 * poMx.z * s;
-                float su = (a0 > b0 ? a0 : b0) + (a1 > b1 ? a1 : b1) + (a2 > b2 ? a2 : b2);
+                float topOffset = (a0 > b0 ? a0 : b0) + (a1 > b1 ? a1 : b1) + (a2 > b2 ? a2 : b2);
                 float lowSurface = (a0 < b0 ? a0 : b0) + (a1 < b1 ? a1 : b1) + (a2 < b2 ? a2 : b2);
                 float hx = Mathf.Max(Mathf.Abs(poMn.x), Mathf.Abs(poMx.x)), hy = Mathf.Max(Mathf.Abs(poMn.y), Mathf.Abs(poMx.y)), hz = Mathf.Max(Mathf.Abs(poMn.z), Mathf.Abs(poMx.z));
                 float px = position.x, py = position.y, pz = position.z;
-                return IsSmallShadow(CAT_PO, ShadowKeyPos(CAT_PO, px, py, pz), px, py, pz, Mathf.Sqrt(hx * hx + hy * hy + hz * hz) * s, py + su, py + lowSurface, true, px, pz);
+                return IsSmallShadow(CAT_PO, ShadowKeyPos(CAT_PO, px, py, pz), px, py, pz, Mathf.Sqrt(hx * hx + hy * hy + hz * hz) * s, py + topOffset, py + lowSurface, true, px, pz);
             }
             catch (Exception ex) { Loading.LogOnce("small shadows, Procedural Objects", ex); return false; }
         }
